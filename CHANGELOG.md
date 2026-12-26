@@ -11,7 +11,8 @@ This file contains user-facing release notes for HSRTimer. Only changes that plu
   - Removed the **"Use plcc timing standard"** option (and its HUD indicator line): a segment now always ends at the game's `Game.Fall` pass detection, the sole timing standard. The settings-panel toggle and the `hsr set use_plcc_timing_standard` console command are gone, and any `use_plcc_timing_standard` key left in `settings.ini` is ignored.
   - The timer now keeps showing milliseconds for runs of an hour or more: in the classic layout an hour-length time renders as `H:MM:SS.mmm` (for example `1:01:01.500`) instead of dropping the millisecond field (`H:MM:SS`).
   - Added an always-on unified personal-best (PB) store (`pb/records.json`) that tracks single-level (IL) PBs and consecutive Mansion-starting multi-level (ML) prefix PBs regardless of whether the Subsegment module is enabled (seeded from existing `subsegment/pb` metadata on first load), along with `hsr pb` console commands (`list`, `get`, `clear`) to inspect and manage records.
-- **Contributors:** _To be filled from PRs merged into dev._
+- **External Contributions:**
+  - #1: feat(pb): add unified PB store and replay lifecycle APIs (@HeyBlack233)
 
 ## 1.10.0
 

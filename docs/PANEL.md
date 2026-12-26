@@ -30,7 +30,7 @@ HSRTimer saves.
   where `api.github.com` is blocked). A failed check shows a one-line error
   under the button; being up to date shows one confirmation line; a newer
   release shows its title, a short notes summary (release date + Highlights
-  only — the Details/Contributors sections are trimmed), an **Open Release
+  only — the Details/External Contributions sections are trimmed), an **Open Release
   Page** button that opens the release's GitHub page, and an **Update** button.
   Clicking **Update** downloads the release's `HSRTimer-v{version}.dll` asset
   (the URL is derived from the release tag), verifies it is a valid assembly,

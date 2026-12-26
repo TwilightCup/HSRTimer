@@ -17,7 +17,7 @@ namespace HSRTimer
         public string Title;
 
         /// <summary>Plain-text release summary: the release date + Highlights section,
-        /// with the Details/Contributors sections trimmed off (R13.4).</summary>
+        /// with the Details/External Contributions sections trimmed off (R13.4).</summary>
         public string Body;
 
         /// <summary>GitHub release page URL, opened by the "Open Release Page" button.</summary>
@@ -158,8 +158,8 @@ namespace HSRTimer
         /// <summary>
         /// Keep only the release date + Highlights part of the notes (R13.4): the
         /// project's release notes follow the CHANGELOG structure
-        /// (Release Date → Highlights → Details → Contributors), and the panel only
-        /// shows the short summary; everything from the Details/Contributors heading
+        /// (Release Date → Highlights → Details → External Contributions), and the panel only
+        /// shows the short summary; everything from the Details/External Contributions heading
         /// on is dropped. Bodies without those headings are returned unchanged.
         /// </summary>
         public static string TrimToHighlights(string body)
@@ -172,6 +172,8 @@ namespace HSRTimer
                 string trimmed = raw.Trim().TrimStart('*', '#').Trim();
                 if (trimmed.StartsWith("Details:", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(trimmed, "Details", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.StartsWith("External Contributions:", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(trimmed, "External Contributions", StringComparison.OrdinalIgnoreCase)
                     || trimmed.StartsWith("Contributors:", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(trimmed, "Contributors", StringComparison.OrdinalIgnoreCase))
                     break;
