@@ -141,7 +141,7 @@ namespace HSRTimer
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path, System.Text.Encoding.UTF8);
-                    var loaded = JsonUtility.FromJson<PbStoreFile>(json);
+                    var loaded = PbJson.Parse(json);
                     if (loaded != null)
                     {
                         _data = loaded;
@@ -179,7 +179,7 @@ namespace HSRTimer
                 if (_data.ml == null) _data.ml = new List<MlPbRecord>();
                 _data.format_version = FormatVersion;
 
-                string json = JsonUtility.ToJson(_data, true);
+                string json = PbJson.Write(_data);
                 SubsegmentFileStore.WriteAtomic(RecordsPath, json);
             }
             catch (Exception ex)
