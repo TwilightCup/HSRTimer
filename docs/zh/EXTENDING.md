@@ -2,7 +2,7 @@
 
 > **English (source of truth)**: [../EXTENDING.md](../EXTENDING.md)
 
-HSRTimer 为其它 BepInEx 插件提供六个扩展点:
+HSRTimer 为其它 BepInEx 插件提供七个扩展点:
 
 - **自定义标签规则**(R3.7)—— 新的有效性逻辑,用户在设置面板中勾选该标签 id 即可启用(持久化到 `tags.ini`)。
 - **设置面板标签页** —— 把使用 Unity IMGUI 编写的配置界面注册为 HSRTimer 设置面板中的额外标签页(每个插件最多一个);标签页可选择跟随 HSRTimer 的语言选择(R9.2),并可在 HSRTimer 的 `SettingsSaved` 事件中保存自身配置(R9.3)。
@@ -10,6 +10,7 @@ HSRTimer 为其它 BepInEx 插件提供六个扩展点:
 - **统一 PB 存储(`PbStore`)**(R2.1)—— 无条件跟踪单关(IL)与从豪宅(Mansion)开始的连续多关(ML)前缀个人最佳记录。
 - **运行与分段生命周期事件**(R2.2)—— `TimerCore.SegmentStarted`、`SegmentEnded`、`RunEnded` 与 `RetryStarted`。
 - **抑制注册表**(R2.3)—— 在外部模式(如回放播放)接管时暂停计时推进、边界钩子、PB 评估与游戏内快捷键。
+- **HUD 显示覆盖** —— 在不修改实时 `TimerCore.State` 的情况下,由外部快照同步驱动 HSRTimer 的 HUD 行、标签行、无效横幅以及自定义文本的 `{gametime}`/`{realtime}`/`{category}` 模板变量。
 
 下面分别说明。
 
@@ -351,5 +352,33 @@ TimerCore.UnregisterSuppression("MyReplayPlugin");
 - `TimerCore.FixedUpdate()` 提前返回(不执行状态转移、计时累加、标签规则、子分段或标记逻辑)。
 - `TimerCore.Update()` 跳过暂停补时、现实时间累加、作弊检测与游戏内快捷键(`ResetKey`、`RetryKey`、`SubsegmentToggleKey`),但仍允许 `MenuKey` 开关设置面板。
 - 计时边界 Harmony 补丁(`Game.AfterLoad`、`Game.EnterPassZone`、`Game.Fall`)成为空操作。
+- 实时叠加层(`LeaderboardHud`、`MarkerOverlay`,以及 `TimerHud` 中的标记编辑模式提示与坐标轴指示器)会被隐藏。
+
+## HUD 显示覆盖
+
+回放播放等外部模式可以在不修改实时 `TimerCore.State` 的情况下同步驱动 `TimerHud`:
+
+```csharp
+HudDisplayOverride.Register("MyReplayPlugin", () => currentReplaySnapshot);
+// 卸载时:
+HudDisplayOverride.Unregister("MyReplayPlugin");
+```
+
+`HudDisplaySnapshot` 提供以下字段:
+
+- 计时行:`GameTimeSeconds`、`RealTimeSeconds`(`null` 显示为 `--:--`)、`RealTimeAtLastSegmentSeconds`、`SegmentSeconds`、`TotalAtLastSegmentSeconds`、`LastSegmentSeconds`、`LastRunSeconds`(非空时显示)与 `WakeUpSeconds`。
+- `CurrentState`(`GameState`,默认为 `GameState.PlayingLevel`)。
+- `EnabledTags`(`string[]`):`null` 回退到实时 `ConfigService.EnabledTags`;空数组隐藏标签行并在 `{category}` 中显示无标签;非空数组显示本地化标签名。
+- `InvalidReasons`(`string[]`):`null` 或空数组不显示无效横幅;非空数组按不区分大小写的 `InvalidReason` 枚举本地化(未知字符串原样显示)并渲染红色 `INVALID_RUN` 横幅。覆盖激活期间绝不显示实时 `TimerCore.State.Flags`。
+
+行为说明:
+
+- 提供器按注册顺序轮询,首个返回非空 `HudDisplaySnapshot` 的提供器生效。
+- 传入 `null` 提供器会注销对应 source id;重复注册同一 source id 会替换提供器并重置错误日志节流标记。
+- 提供器抛异常时仅记录一次警告,直到其再次成功返回,避免每帧刷屏。
+- 自定义文本中的 `{gametime}`、`{realtime}` 与 `{category}` 会基于当前快照解析。
+- 覆盖激活期间会跳过标签附加信息、软无效标记、`RetryTargetInvalidHint` 以及标记编辑模式叠加层。
+- 当 `TimerCore.IsSuppressed` 为真时,`LeaderboardHud` 与 `MarkerOverlay` 也会保持隐藏。
+- `hsr status` 会输出 `suppressed`、`hudOverride` 及当前覆盖快照数值。
 
 完整文件格式见 [LOCALIZATION.md](LOCALIZATION.md),内置标签见 [CATEGORIES.md](CATEGORIES.md),引擎生命周期见 [ARCHITECTURE.md](ARCHITECTURE.md)。
