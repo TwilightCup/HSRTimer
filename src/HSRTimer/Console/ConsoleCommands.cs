@@ -160,8 +160,14 @@ namespace HSRTimer
             var loc = cfg.Localization;
 
             var sb = new StringBuilder();
+            bool hasOverride = HudDisplayOverride.TryGetSnapshot(out HudDisplaySnapshot overrideSnap, out string overrideSource);
             sb.AppendLine($"HSRTimer v{PluginInfo.PLUGIN_VERSION} | lang={loc.CurrentCode} | preset={s.CurrentPreset}");
             sb.AppendLine($"game={(game != null ? game.state.ToString() : "null")} app={App.state} local={NetGame.isLocal} server={NetGame.isServer} client={NetGame.isClient}");
+            sb.AppendLine($"suppressed={(TimerCore.IsSuppressed ? "on" : "off")} hudOverride={(hasOverride ? overrideSource : "none")}");
+            if (hasOverride)
+            {
+                sb.AppendLine($"overrideGameTime={FormatNumber(overrideSnap.GameTimeSeconds)} overrideSegment={FormatNumber(overrideSnap.SegmentSeconds)} overrideLastSegment={FormatNullable(overrideSnap.LastSegmentSeconds)} overrideTotalAtLastSegment={FormatNullable(overrideSnap.TotalAtLastSegmentSeconds)} overrideState={overrideSnap.CurrentState}");
+            }
 
             if (state != null)
             {

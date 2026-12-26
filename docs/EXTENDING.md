@@ -2,7 +2,7 @@
 
 > **中文版**: [zh/EXTENDING.md](zh/EXTENDING.md)
 
-HSRTimer exposes six extension points for other BepInEx plugins:
+HSRTimer exposes seven extension points for other BepInEx plugins:
 
 - **Custom tag rules** (R3.7) — new validity logic that users opt into by
   enabling the tag id in the settings panel (persisted to `tags.ini`).
@@ -21,8 +21,11 @@ HSRTimer exposes six extension points for other BepInEx plugins:
 - **Suppression registry** (R2.3) — pause timer progression, boundary hooks,
   PB evaluation, and gameplay keybinds while an external mode (such as replay
   playback) owns the session.
+- **HUD display override** — synchronously drive HSRTimer's HUD rows, tags
+  line, invalid banner, and `{gametime}`/`{realtime}`/`{category}` custom-text
+  templates from an external snapshot without mutating live `TimerCore.State`.
 
-All six are covered below.
+All seven are covered below.
 
 ## Custom tag rules
 
@@ -467,6 +470,50 @@ exceptions are logged and treated as false):
   while still allowing `MenuKey` to toggle the settings panel.
 - Timing-boundary Harmony patches (`Game.AfterLoad`, `Game.EnterPassZone`,
   `Game.Fall`) become no-ops.
+- Live overlays (`LeaderboardHud`, `MarkerOverlay`, and the marker edit-mode
+  hint/axis indicator in `TimerHud`) are hidden.
+
+## HUD display override
+
+External modes such as replay playback can drive `TimerHud` synchronously
+without mutating live `TimerCore.State`:
+
+```csharp
+HudDisplayOverride.Register("MyReplayPlugin", () => currentReplaySnapshot);
+// On shutdown:
+HudDisplayOverride.Unregister("MyReplayPlugin");
+```
+
+`HudDisplaySnapshot` supplies:
+
+- Timing rows: `GameTimeSeconds`, `RealTimeSeconds` (`null` displays `--:--`),
+  `RealTimeAtLastSegmentSeconds`, `SegmentSeconds`, `TotalAtLastSegmentSeconds`,
+  `LastSegmentSeconds`, `LastRunSeconds` (shown when non-null), and
+  `WakeUpSeconds`.
+- `CurrentState` (`GameState`, defaults to `GameState.PlayingLevel`).
+- `EnabledTags` (`string[]`): `null` falls back to live
+  `ConfigService.EnabledTags`; an empty array hides the tags line and renders
+  no-tags in `{category}`; a non-empty array renders localized tag names.
+- `InvalidReasons` (`string[]`): `null` or empty renders no invalid banner;
+  non-empty renders the red `INVALID_RUN` banner using case-insensitive
+  `InvalidReason` localization with raw-string fallback. Live
+  `TimerCore.State.Flags` is never shown while an override is active.
+
+Behavior:
+
+- Providers are queried in registration order; the first non-null
+  `HudDisplaySnapshot` wins for that frame.
+- Passing `null` as the provider unregisters the source id; re-registering the
+  same source id replaces the provider and clears its error-log throttle.
+- Exceptions thrown by a provider are logged once until it succeeds again so
+  errors cannot spam warnings every frame.
+- Custom texts resolve `{gametime}`, `{realtime}`, and `{category}` against the
+  active snapshot.
+- `TagExtras`, soft flags, `RetryTargetInvalidHint`, and marker edit-mode
+  overlays are skipped while an override is active.
+- `LeaderboardHud` and `MarkerOverlay` also stay hidden whenever
+  `TimerCore.IsSuppressed` is true.
+- `hsr status` reports `suppressed`, `hudOverride`, and active override values.
 
 See [LOCALIZATION.md](LOCALIZATION.md) for the full file format,
 [CATEGORIES.md](CATEGORIES.md) for the built-in tags and

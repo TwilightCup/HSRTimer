@@ -179,7 +179,7 @@ namespace HSRTimer
 
         private void OnGUI()
         {
-            if (!_visible) return;
+            if (!_visible || TimerCore.IsSuppressed) return;
             var cfg = ConfigService.Instance;
             if (cfg == null) return;
 
