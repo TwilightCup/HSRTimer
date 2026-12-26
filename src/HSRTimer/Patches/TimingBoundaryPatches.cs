@@ -16,6 +16,8 @@ namespace HSRTimer
     {
         private static void Postfix()
         {
+            if (TimerCore.IsSuppressed)
+                return;
             try
             {
                 TimerCore.RecordSegmentStart();
@@ -40,6 +42,8 @@ namespace HSRTimer
     {
         private static void Postfix(Game __instance)
         {
+            if (TimerCore.IsSuppressed)
+                return;
             try
             {
                 if (__instance.state == GameState.PlayingLevel && __instance.passedLevel)
@@ -68,6 +72,11 @@ namespace HSRTimer
     {
         private static void Prefix(Game __instance, out bool __state)
         {
+            if (TimerCore.IsSuppressed)
+            {
+                __state = false;
+                return;
+            }
             __state = IsPassingFall(__instance);
         }
 

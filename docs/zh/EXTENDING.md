@@ -2,11 +2,14 @@
 
 > **English (source of truth)**: [../EXTENDING.md](../EXTENDING.md)
 
-HSRTimer 为其它 BepInEx 插件提供三个扩展点:
+HSRTimer 为其它 BepInEx 插件提供六个扩展点:
 
 - **自定义标签规则**(R3.7)—— 新的有效性逻辑,用户在设置面板中勾选该标签 id 即可启用(持久化到 `tags.ini`)。
 - **设置面板标签页** —— 把使用 Unity IMGUI 编写的配置界面注册为 HSRTimer 设置面板中的额外标签页(每个插件最多一个);标签页可选择跟随 HSRTimer 的语言选择(R9.2),并可在 HSRTimer 的 `SettingsSaved` 事件中保存自身配置(R9.3)。
 - **设置锁定**(R1.12.3)—— 登记一个"谓词为真时不可修改"的设置;HSRTimer 的面板与 `hsr set` 会通用地拒绝它。
+- **统一 PB 存储(`PbStore`)**(R2.1)—— 无条件跟踪单关(IL)与从豪宅(Mansion)开始的连续多关(ML)前缀个人最佳记录。
+- **运行与分段生命周期事件**(R2.2)—— `TimerCore.SegmentStarted`、`SegmentEnded`、`RunEnded` 与 `RetryStarted`。
+- **抑制注册表**(R2.3)—— 在外部模式(如回放播放)接管时暂停计时推进、边界钩子、PB 评估与游戏内快捷键。
 
 下面分别说明。
 
@@ -298,5 +301,55 @@ SettingsLocks.Register(nameof(SettingsModel.SomeOption), () => TimerCore.IsRunIn
 - HSRTimer 设置面板把已登记的开关画成禁用并显示提示(该路径只用于 HSRTimer 自身的选项;你的标签页可用 `SettingsLocks.IsLocked(fieldName)` 查询并同样禁用自家控件)。
 - 谓词为真时,`hsr set <key> <value>` 被拒绝。
 - `hsr locks` 会列出所有已登记的锁定项及其实时状态与提示,这也是在游戏内验证登记的最快方式。
+
+## 统一 PB 存储(`PbStore`)
+
+`PbStore.Instance` 无论 Subsegment 模块是否启用,都会无条件为有效的单人成绩跟踪个人最佳记录(PB),并原子写入 `<BepInEx 配置目录>/HSRTimer/pb/records.json`。首次启动且 `records.json` 不存在时,会扫描现有的 `subsegment/pb` `meta.json` 自动初始化历史记录。
+
+- **标签分类划分**:PB 以 `categoryKey`(已启用标签 id 排序后以 `"+"` 拼接,无标签时为 `"Any"`)独立分区,与 `SubsegmentManager` 一致;可调用 `PbStore.ComputeCategoryKey(enabledTags)`。
+- **有效性保护**:存在任何硬无效标记(`RunState.Flags.IsInvalid`)或 `RunState.SuppressPbRecording == true` 的成绩绝不会创建或覆盖 PB。
+- **单关(IL)PB**:以 `(levelKey, categoryKey)` 为键,使用 `LevelIdentity.CurrentLevelKey(game, folderFallbackForLocalWorkshop: true)`,比较分段毫秒耗时。
+- **豪宅连续多关(ML)前缀 PB**:当单人运行从内置关卡 `0`(`Mansion` / `Intro`)开始并连续推进至最多第 `12` 关(`Intro_Reprise`)时启用(排除制作人员名单尾声与 LC 合集运行)。每个连续终点 `1..12` 都会独立记录;标准速通终点通过 `PbStore.StandardCategoryForEndLevel(int)` 映射:
+  - `8` -> `"Aztec%"`
+  - `9` -> `"Dark%"`
+  - `10` -> `"Steam%"`
+  - `12` -> `"Any%"`
+  - `PbStore.CoveredStandardCategories(int maxEndLevel)` 返回所有终点 `<= maxEndLevel` 的标准分类。
+- **查询与清除接口**:`GetIlPbMs`、`GetMlPrefixPbMs`、`GetAllIlRecords`、`GetAllMlRecords`、`ClearIlPb`、`ClearMlPb`、`ClearAll` 与 `Save`。
+- **控制台检查**:`hsr pb list [il|ml]`、`hsr pb get il|ml ...` 与 `hsr pb clear all|il|ml ...`。
+
+## 运行与分段生命周期事件
+
+`TimerCore` 暴露四个静态事件,逐个安全调用订阅者(单个订阅者抛异常会被记录日志,不会中断引擎或其它订阅者):
+
+- **`TimerCore.SegmentStarted`**(`Action<SegmentStartInfo>`):可玩分段开始时触发。携带快照后的关卡标识(`LevelKey`、`MachineLevelId`、`LevelType`、`LevelNumber`、`WorkshopId`、`LevelFolder`、`DisplayName`)、`StartTicks`、`StartPause`、`CategoryKey`、`EnabledTags`、`IsMansionRunStart`、`IsEpilogue` 与 `IsLocal`。
+- **`TimerCore.SegmentEnded`**(`Action<SegmentEndInfo>`):在 `EndSegment` 中于标签 `OnLevelExit` 校验与 `PbStore` 评估**之后**、`SubsegmentManager.OnLevelEnd` 与 `MarkersManager.OnLevelEnd`**之前**触发。携带完成/重试/有效状态、`InvalidReasons`、`CategoryKey`、`EnabledTags`、关卡标识快照、分段与累计 tick/毫秒耗时及 `PbEvaluationResult`。
+- **`TimerCore.RunEnded`**(`Action<RunEndReason>`):在运行结束或重置时触发(`MenuExit`、`AutoReset`、`ManualReset`、`CampaignComplete`、`StandaloneComplete`、`MenuEntryReset`)。
+- **`TimerCore.RetryStarted`**(`Action`):在 `RetryAction` 接受一键重开后、卸载关卡前立即触发。
+
+```csharp
+TimerCore.SegmentStarted += info => { /* ... */ };
+TimerCore.SegmentEnded += info => { /* check info.Pb.IsNewIlPb / IsNewMlPrefixPb */ };
+TimerCore.RunEnded += reason => { /* finalize session */ };
+TimerCore.RetryStarted += () => { /* discard current attempt */ };
+```
+
+若插件可能被卸载,请在 `OnDestroy` 中取消订阅。
+
+## 抑制注册表
+
+回放播放等外部模式可以在不补丁 `TimerCore` 内部逻辑的情况下抑制计时器活动:
+
+```csharp
+TimerCore.RegisterSuppression("MyReplayPlugin", () => isPlayingReplay);
+// 卸载时:
+TimerCore.UnregisterSuppression("MyReplayPlugin");
+```
+
+当 `TimerCore.IsSuppressed` 为真(任一已注册谓词返回 true;异常会被记录日志并视作 false)时:
+
+- `TimerCore.FixedUpdate()` 提前返回(不执行状态转移、计时累加、标签规则、子分段或标记逻辑)。
+- `TimerCore.Update()` 跳过暂停补时、现实时间累加、作弊检测与游戏内快捷键(`ResetKey`、`RetryKey`、`SubsegmentToggleKey`),但仍允许 `MenuKey` 开关设置面板。
+- 计时边界 Harmony 补丁(`Game.AfterLoad`、`Game.EnterPassZone`、`Game.Fall`)成为空操作。
 
 完整文件格式见 [LOCALIZATION.md](LOCALIZATION.md),内置标签见 [CATEGORIES.md](CATEGORIES.md),引擎生命周期见 [ARCHITECTURE.md](ARCHITECTURE.md)。

@@ -27,6 +27,91 @@ namespace HSRTimer
         /// <summary>The single source of truth for displayed values (HUD reads this).</summary>
         public static RunState State { get; private set; }
 
+        // ── Replay / external suppression registry (R2.3) ───────────────────
+        private static readonly Dictionary<string, System.Func<bool>> SuppressionPredicates =
+            new Dictionary<string, System.Func<bool>>(System.StringComparer.Ordinal);
+
+        /// <summary>
+        /// Register an external predicate that suppresses timer progression,
+        /// timing-boundary hooks, PB evaluation, subsegment/marker ticking, and
+        /// gameplay keybinds while returning true (e.g. during replay playback).
+        /// Re-registering the same <paramref name="sourceId"/> replaces its predicate.
+        /// </summary>
+        public static void RegisterSuppression(string sourceId, System.Func<bool> predicate)
+        {
+            if (string.IsNullOrEmpty(sourceId))
+                return;
+            if (predicate == null)
+            {
+                SuppressionPredicates.Remove(sourceId);
+                return;
+            }
+            SuppressionPredicates[sourceId] = predicate;
+        }
+
+        /// <summary>Unregister a previously registered suppression predicate.</summary>
+        public static void UnregisterSuppression(string sourceId)
+        {
+            if (string.IsNullOrEmpty(sourceId))
+                return;
+            SuppressionPredicates.Remove(sourceId);
+        }
+
+        /// <summary>
+        /// True when any registered suppression predicate returns true.
+        /// Exceptions thrown by predicates are logged and treated as false.
+        /// </summary>
+        public static bool IsSuppressed
+        {
+            get
+            {
+                if (SuppressionPredicates.Count == 0)
+                    return false;
+                foreach (var kv in SuppressionPredicates)
+                {
+                    try
+                    {
+                        if (kv.Value != null && kv.Value())
+                            return true;
+                    }
+                    catch (System.Exception ex)
+                    {
+                        Plugin.Logger?.LogWarning($"HSRTimer: suppression predicate '{kv.Key}' threw: {ex.Message}");
+                    }
+                }
+                return false;
+            }
+        }
+
+        // ── Public run & segment lifecycle events (R2.2 / Appendix B) ───────
+        /// <summary>Fired when a playable segment begins.</summary>
+        public static event System.Action<SegmentStartInfo> SegmentStarted;
+
+        /// <summary>
+        /// Fired during <see cref="EndSegment"/> after tag <c>OnLevelExit</c>
+        /// validation and after <see cref="PbStore"/> evaluation.
+        /// </summary>
+        public static event System.Action<SegmentEndInfo> SegmentEnded;
+
+        /// <summary>Fired when a tracked run ends or is reset.</summary>
+        public static event System.Action<RunEndReason> RunEnded;
+
+        /// <summary>
+        /// Fired immediately when <see cref="RetryAction"/> accepts a one-key
+        /// retry, before level unload.
+        /// </summary>
+        public static event System.Action RetryStarted;
+
+        /// <summary>
+        /// Notify subscribers that a one-key retry has been accepted and clear
+        /// active Mansion consecutive-run tracking in <see cref="PbStore"/>.
+        /// </summary>
+        public static void NotifyRetryStarted()
+        {
+            SafeInvoke(RetryStarted, nameof(RetryStarted));
+            PbStore.Instance?.ResetActiveRun();
+        }
+
         private ConfigService _cfg;
         private TimingOptions _opt;
 
@@ -104,6 +189,8 @@ namespace HSRTimer
             // Record the step first so boundary hooks firing later in the same
             // step can see that it has been processed.
             _lastFixedTime = Time.fixedTime;
+            if (IsSuppressed)
+                return;
             GameClock.Advance();
 
             // Always advance the transition cache so a transient null Game.instance
@@ -162,6 +249,13 @@ namespace HSRTimer
         private void Update()
         {
             if (State == null || _cfg == null) return;
+
+            if (IsSuppressed)
+            {
+                if (InputUtil.GetKeyDown(_cfg.Settings.MenuKey) && SettingsPanel.Instance != null)
+                    SettingsPanel.Instance.Toggle();
+                return;
+            }
 
             // Auto label tags (R3.10): the Co-op label follows the live game
             // mode every frame — on during a multiplayer session
@@ -244,6 +338,7 @@ namespace HSRTimer
                 && aState == AppSate.Menu;
             bool enteredLobby = aState == AppSate.ServerLobby || aState == AppSate.ClientLobby
                 || aState == AppSate.ServerLoadLobby || aState == AppSate.ClientLoadLobby;
+            bool wasRealTimeActive = State.RealTimeActive;
             if (!State.Retrying && (leftRunOutsideCollection || genuinelyInMenu || enteredLobby))
                 State.RealTimeActive = false;
 
@@ -252,11 +347,18 @@ namespace HSRTimer
             // It clears the live timers and the last-segment HUD snapshots too,
             // so leaving to the menu gives a fresh baseline while keeping the
             // previous completed run's total as a reference.
-            if (_opt.AutoReset && SegmentLogic.IsAutoReset(prevG, gState, prevA, aState, isLocal, State.Retrying))
+            bool willAutoReset = _opt.AutoReset
+                && SegmentLogic.IsAutoReset(prevG, gState, prevA, aState, isLocal, State.Retrying);
+            if (!willAutoReset && wasRealTimeActive && !State.RealTimeActive && !State.Retrying)
+            {
+                PbStore.Instance?.ResetActiveRun();
+                SafeInvoke(RunEnded, RunEndReason.MenuExit, nameof(RunEnded));
+            }
+            if (willAutoReset)
             {
                 SubsegmentManager.Instance?.OnRunExit();
                 MarkersManager.Instance?.OnRunExit();
-                DoFullReset(keepLastValues: false, keepLastRun: true);
+                DoFullReset(keepLastValues: false, keepLastRun: true, endReason: RunEndReason.AutoReset);
                 return;
             }
 
@@ -273,7 +375,7 @@ namespace HSRTimer
             {
                 SubsegmentManager.Instance?.OnRunExit();
                 MarkersManager.Instance?.OnRunExit();
-                DoFullReset(keepLastValues: false, keepLastRun: true);
+                DoFullReset(keepLastValues: false, keepLastRun: true, endReason: RunEndReason.MenuEntryReset);
                 State.MenuEntryPending = true;
             }
 
@@ -291,6 +393,10 @@ namespace HSRTimer
 
         private void StartSegment(Game game)
         {
+            // Capture the menu-entry latch before it is cleared below so
+            // PbStore can identify a fresh Mansion-starting consecutive run.
+            bool wasMenuEntry = State.MenuEntryPending;
+
             // A retry is a level-level restart: clear the flag now that the
             // reloaded level has begun its new segment.
             State.Retrying = false;
@@ -364,6 +470,11 @@ namespace HSRTimer
 
             State.Game = game; // cache for the HUD / rules
 
+            // Snapshot level identity and update Mansion consecutive-run tracking.
+            var pb = PbStore.Instance;
+            bool isMansionRunStart = pb != null
+                && pb.OnLevelStart(game, State, wasMenuEntry, State.InEpilogueSegment);
+
             // Start/reload the local subsegment module (R8).
             SubsegmentManager.Instance?.OnLevelStart(game, State);
 
@@ -372,6 +483,29 @@ namespace HSRTimer
 
             // Fire tag OnLevelEnter for every enabled tag.
             ForEachEnabledRule(rule => Safe(rule, r => r.OnLevelEnter(MakeContext(game))));
+
+            // Notify external lifecycle subscribers (R2.2).
+            if (SegmentStarted != null)
+            {
+                var startInfo = new SegmentStartInfo
+                {
+                    LevelKey = pb != null ? pb.CurrentLevelKey : (LevelIdentity.CurrentLevelKey(game, folderFallbackForLocalWorkshop: true) ?? ""),
+                    MachineLevelId = pb != null ? pb.CurrentMachineLevelId : (LevelIdentity.MachineLevelId(game) ?? ""),
+                    LevelType = pb != null ? pb.CurrentLevelType : game.currentLevelType,
+                    LevelNumber = pb != null ? pb.CurrentLevelNumber : game.currentLevelNumber,
+                    WorkshopId = pb != null ? pb.CurrentWorkshopId : (game.workshopLevel != null ? game.workshopLevel.workshopId : 0UL),
+                    LevelFolder = pb != null ? pb.CurrentLevelFolder : (game.workshopLevel != null && game.workshopLevel.folder != null ? game.workshopLevel.folder : ""),
+                    DisplayName = pb != null ? pb.CurrentDisplayName : (LevelIdentity.CurrentLevelKey(game, folderFallbackForLocalWorkshop: true) ?? ""),
+                    StartTicks = startTicks,
+                    StartPause = startPause,
+                    CategoryKey = PbStore.ComputeCategoryKey(_cfg != null ? _cfg.EnabledTags : null),
+                    EnabledTags = SnapshotEnabledTags(_cfg != null ? _cfg.EnabledTags : null),
+                    IsMansionRunStart = isMansionRunStart,
+                    IsEpilogue = State.InEpilogueSegment,
+                    IsLocal = NetGame.isLocal,
+                };
+                SafeInvoke(SegmentStarted, startInfo, nameof(SegmentStarted));
+            }
 
             LogBoundary($"start level={State.CurrentLevelNumber} type={State.CurrentLevelType} tick={startTicks} pause={startPause:0.###} step={GameClock.CurrentTick}");
         }
@@ -395,10 +529,13 @@ namespace HSRTimer
             bool retrying = State.Retrying;
 
             ulong durationTicks = endTicks >= State.SegmentStartTicks ? endTicks - State.SegmentStartTicks : 0UL;
+            double durationPause = endPause >= State.SegmentStartPause ? endPause - State.SegmentStartPause : 0d;
+            long segmentDurationMs = GameClock.ToMs(GameClock.Seconds(durationTicks, durationPause));
+            long runCumulativeMs = GameClock.ToMs(end);
             bool fromHook = State.PendingEndTicks.HasValue;
             LogBoundary($"end   level={State.CurrentLevelNumber} tick={endTicks} dur={durationTicks} completed={completed} retrying={retrying} src={(fromHook ? "hook" : "poll")} step={GameClock.CurrentTick}");
 
-            // Fire tag OnLevelExit first — but only for a genuine level
+            // 1. Fire tag OnLevelExit first — but only for a genuine level
             // completion. A retry or a mid-level quit abandons the level (its
             // reload/leave drives it through PlayingLevel → Inactive/LoadingLevel,
             // a segment end); running OnLevelExit then would let the checkpoint
@@ -406,19 +543,55 @@ namespace HSRTimer
             // abandoned state and spuriously raise INVALID_CHECKPOINT_FINAL /
             // Voiceline.
             //
-            // Running it before the subsegment/marker PB writes matters: those
+            // Running it before PB / subsegment / marker writes matters: those
             // final checks are what raise INVALID_CHECKPOINT_FINAL / Voiceline,
             // and a run with any invalid flag (cheat, skipped checkpoint, missed
-            // voiceline, etc.) must not record subsegment or marker PBs.
+            // voiceline, etc.) must not record PBs.
             if (!retrying && completed)
                 ForEachEnabledRule(rule => Safe(rule, r => r.OnLevelExit(MakeContext(game))));
 
+            // 2. Evaluate unified IL and Mansion-prefix ML PBs (Appendix B).
+            var pb = PbStore.Instance;
+            PbEvaluationResult pbResult = pb != null
+                ? pb.OnSegmentEnd(game, State, durationTicks, segmentDurationMs, endTicks, runCumulativeMs, completed, retrying)
+                : new PbEvaluationResult();
+
+            // 3. Fire SegmentEnded with timing, validity, tags, and PB result.
+            if (SegmentEnded != null)
+            {
+                var endInfo = new SegmentEndInfo
+                {
+                    Completed = completed,
+                    Retrying = retrying,
+                    Valid = !State.Flags.IsInvalid && !State.SuppressPbRecording,
+                    InvalidReasons = SnapshotInvalidReasons(State.Flags),
+                    CategoryKey = PbStore.ComputeCategoryKey(_cfg != null ? _cfg.EnabledTags : null),
+                    EnabledTags = SnapshotEnabledTags(_cfg != null ? _cfg.EnabledTags : null),
+                    LevelKey = pb != null ? pb.CurrentLevelKey : "",
+                    MachineLevelId = pb != null ? pb.CurrentMachineLevelId : "",
+                    LevelType = pb != null ? pb.CurrentLevelType : State.CurrentLevelType,
+                    LevelNumber = pb != null ? pb.CurrentLevelNumber : State.CurrentLevelNumber,
+                    WorkshopId = pb != null ? pb.CurrentWorkshopId : 0UL,
+                    LevelFolder = pb != null ? pb.CurrentLevelFolder : "",
+                    DisplayName = pb != null ? pb.CurrentDisplayName : "",
+                    SegmentDurationTicks = durationTicks,
+                    SegmentDurationMs = segmentDurationMs,
+                    RunCumulativeTicks = endTicks,
+                    RunCumulativeMs = runCumulativeMs,
+                    Pb = pbResult,
+                };
+                SafeInvoke(SegmentEnded, endInfo, nameof(SegmentEnded));
+            }
+
+            // 4. Existing subsegment and markers segment-end hooks.
             SubsegmentManager.Instance?.OnLevelEnd(
                 game, State, end, completed, retrying,
                 game != null ? game.state : GameState.Inactive, App.state);
             MarkersManager.Instance?.OnLevelEnd(
                 game, State, end, completed, retrying,
                 game != null ? game.state : GameState.Inactive, App.state);
+
+            // 5. Finalize segment state and LastRunTicks.
             State.EndSegment(endTicks, endPause, completed);
 
             // R1.6: record the completed run's total time. Three cases count as
@@ -444,6 +617,10 @@ namespace HSRTimer
                     // The real-time clock freezes at the same moment the game
                     // clock records the completed run.
                     State.RealTimeActive = false;
+                    pb?.ResetActiveRun();
+                    SafeInvoke(RunEnded,
+                        campaignDone ? RunEndReason.CampaignComplete : RunEndReason.StandaloneComplete,
+                        nameof(RunEnded));
                 }
             }
 
@@ -608,7 +785,7 @@ namespace HSRTimer
 
             if (InputUtil.GetKeyDown(s.ResetKey))
             {
-                DoFullReset(keepLastValues: false);
+                DoFullReset(keepLastValues: false, keepLastRun: false, endReason: RunEndReason.ManualReset);
 
                 // R1.7.1: a manual reset must clear AND stop the timer.
                 // RunState.Reset zeroes the transition caches, which would make
@@ -679,7 +856,7 @@ namespace HSRTimer
             if (core == null || State == null)
                 return;
 
-            core.DoFullReset(keepLastValues: false);
+            core.DoFullReset(keepLastValues: false, keepLastRun: false, endReason: RunEndReason.ManualReset);
 
             // A manual reset must clear AND stop the timer; restore the
             // transition caches to the actual game state so the still-active
@@ -808,8 +985,9 @@ namespace HSRTimer
             LogBoundary($"zone  level={st.CurrentLevelNumber} tick={st.PlayableTicks} step={GameClock.CurrentTick}");
         }
 
-        private void DoFullReset(bool keepLastValues, bool keepLastRun = false)
+        private void DoFullReset(bool keepLastValues, bool keepLastRun = false, RunEndReason? endReason = null)
         {
+            PbStore.Instance?.ResetActiveRun();
             SubsegmentManager.Instance?.OnRunReset();
             MarkersManager.Instance?.OnRunReset();
             State.Reset(keepLastValues, keepLastRun);
@@ -818,9 +996,59 @@ namespace HSRTimer
             _prevHumanStateInit = false;
             _segmentStartLatched = false;
             UpdateOptions();
+            if (endReason.HasValue)
+                SafeInvoke(RunEnded, endReason.Value, nameof(RunEnded));
         }
 
         // ── helpers ──
+        private static string[] SnapshotEnabledTags(EnabledTagsModel enabledTags)
+        {
+            if (enabledTags == null || enabledTags.Tags == null || enabledTags.Tags.Count == 0)
+                return new string[0];
+            return enabledTags.Tags.ToArray();
+        }
+
+        private static InvalidReason[] SnapshotInvalidReasons(ValidityFlags flags)
+        {
+            if (flags == null || !flags.IsInvalid)
+                return new InvalidReason[0];
+            var list = new List<InvalidReason>();
+            foreach (var r in flags.All)
+                list.Add(r);
+            return list.ToArray();
+        }
+
+        private static void SafeInvoke<T>(System.Action<T> evt, T arg, string eventName)
+        {
+            if (evt == null) return;
+            foreach (var handler in evt.GetInvocationList())
+            {
+                try
+                {
+                    ((System.Action<T>)handler)(arg);
+                }
+                catch (System.Exception ex)
+                {
+                    Plugin.Logger?.LogWarning($"HSRTimer: {eventName} subscriber threw: {ex.Message}");
+                }
+            }
+        }
+
+        private static void SafeInvoke(System.Action evt, string eventName)
+        {
+            if (evt == null) return;
+            foreach (var handler in evt.GetInvocationList())
+            {
+                try
+                {
+                    ((System.Action)handler)();
+                }
+                catch (System.Exception ex)
+                {
+                    Plugin.Logger?.LogWarning($"HSRTimer: {eventName} subscriber threw: {ex.Message}");
+                }
+            }
+        }
         private void Notify(string key, string arg = null)
         {
             if (string.IsNullOrEmpty(key)) return;

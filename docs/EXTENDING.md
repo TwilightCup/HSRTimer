@@ -2,7 +2,7 @@
 
 > **中文版**: [zh/EXTENDING.md](zh/EXTENDING.md)
 
-HSRTimer exposes three extension points for other BepInEx plugins:
+HSRTimer exposes six extension points for other BepInEx plugins:
 
 - **Custom tag rules** (R3.7) — new validity logic that users opt into by
   enabling the tag id in the settings panel (persisted to `tags.ini`).
@@ -13,8 +13,16 @@ HSRTimer exposes three extension points for other BepInEx plugins:
 - **Setting locks** (R1.12.3) — register a setting that must not be changed
   while a predicate holds; HSRTimer's panel and `hsr set` then refuse it
   generically.
+- **Unified PB store (`PbStore`)** (R2.1) — always-on personal-best tracking
+  for single-level (IL) runs and consecutive Mansion-starting multi-level (ML)
+  prefixes.
+- **Run & segment lifecycle events** (R2.2) — `TimerCore.SegmentStarted`,
+  `SegmentEnded`, `RunEnded`, and `RetryStarted`.
+- **Suppression registry** (R2.3) — pause timer progression, boundary hooks,
+  PB evaluation, and gameplay keybinds while an external mode (such as replay
+  playback) owns the session.
 
-All three are covered below.
+All six are covered below.
 
 ## Custom tag rules
 
@@ -372,6 +380,93 @@ Effects, with no further work from your plugin:
 - `hsr set <key> <value>` is refused while the predicate holds.
 - `hsr locks` lists every registered lock with its live state and hint, which is
   also the quickest way to test your registration from the game console.
+
+## Unified PB store (`PbStore`)
+
+`PbStore.Instance` tracks personal bests unconditionally for valid single-player
+runs (regardless of whether the Subsegment module is enabled) and persists
+atomically to `<BepInEx config dir>/HSRTimer/pb/records.json`. On first startup
+when `records.json` does not exist yet, it scans existing `subsegment/pb`
+`meta.json` files to seed initial records.
+
+- **Category partitioning**: PBs are keyed by `categoryKey` (sorted enabled tag
+  ids joined by `"+"`, or `"Any"` when none are enabled), matching
+  `SubsegmentManager`. Use `PbStore.ComputeCategoryKey(enabledTags)`.
+- **Validity guard**: runs with any active hard invalid flag
+  (`RunState.Flags.IsInvalid`) or `RunState.SuppressPbRecording == true` never
+  create or overwrite PB records.
+- **Single-level (IL) PBs**: keyed by `(levelKey, categoryKey)` using
+  `LevelIdentity.CurrentLevelKey(game, folderFallbackForLocalWorkshop: true)`.
+  Compares segment duration in milliseconds.
+- **Consecutive multi-level (ML) prefix PBs**: activate when a single-player
+  run starts at BuiltIn level `0` (`Mansion` / `Intro`) and advances
+  consecutively up to level `12` (`Intro_Reprise`), excluding epilogue and LC
+  collection runs. Every consecutive endpoint `1..12` is tracked; standard
+  speedrun endpoints map via `PbStore.StandardCategoryForEndLevel(int)`:
+  - `8` -> `"Aztec%"`
+  - `9` -> `"Dark%"`
+  - `10` -> `"Steam%"`
+  - `12` -> `"Any%"`
+  - Use `PbStore.CoveredStandardCategories(int maxEndLevel)` to list all
+    standard categories reached up to `maxEndLevel`.
+- **Query and clear APIs**: `GetIlPbMs`, `GetMlPrefixPbMs`, `GetAllIlRecords`,
+  `GetAllMlRecords`, `ClearIlPb`, `ClearMlPb`, `ClearAll`, and `Save`.
+- **Console inspection**: `hsr pb list [il|ml]`, `hsr pb get il|ml ...`, and
+  `hsr pb clear all|il|ml ...`.
+
+## Run & segment lifecycle events
+
+`TimerCore` exposes four static events, each invoked safely per subscriber (an
+exception in one subscriber is logged and does not interrupt the engine or other
+subscribers):
+
+- **`TimerCore.SegmentStarted`** (`Action<SegmentStartInfo>`): fired when a
+  playable segment starts. Carries snapshotted level identity (`LevelKey`,
+  `MachineLevelId`, `LevelType`, `LevelNumber`, `WorkshopId`, `LevelFolder`,
+  `DisplayName`), `StartTicks`, `StartPause`, `CategoryKey`, `EnabledTags`,
+  `IsMansionRunStart`, `IsEpilogue`, and `IsLocal`.
+- **`TimerCore.SegmentEnded`** (`Action<SegmentEndInfo>`): fired during
+  `EndSegment` **after** tag `OnLevelExit` validation and **after** `PbStore`
+  evaluation, before `SubsegmentManager.OnLevelEnd` and
+  `MarkersManager.OnLevelEnd`. Carries completion/retry/validity state,
+  `InvalidReasons`, `CategoryKey`, `EnabledTags`, snapshotted level identity,
+  segment and cumulative ticks/milliseconds, and `PbEvaluationResult`.
+- **`TimerCore.RunEnded`** (`Action<RunEndReason>`): fired when a run ends or
+  is reset (`MenuExit`, `AutoReset`, `ManualReset`, `CampaignComplete`,
+  `StandaloneComplete`, `MenuEntryReset`).
+- **`TimerCore.RetryStarted`** (`Action`): fired immediately when
+  `RetryAction` accepts a one-key retry, before level unload.
+
+```csharp
+TimerCore.SegmentStarted += info => { /* ... */ };
+TimerCore.SegmentEnded += info => { /* check info.Pb.IsNewIlPb / IsNewMlPrefixPb */ };
+TimerCore.RunEnded += reason => { /* finalize session */ };
+TimerCore.RetryStarted += () => { /* discard current attempt */ };
+```
+
+Remember to unsubscribe in `OnDestroy` if your plugin can be unloaded.
+
+## Suppression registry
+
+External modes such as replay playback can suppress timer activity without
+patching `TimerCore` internals:
+
+```csharp
+TimerCore.RegisterSuppression("MyReplayPlugin", () => isPlayingReplay);
+// On shutdown:
+TimerCore.UnregisterSuppression("MyReplayPlugin");
+```
+
+While `TimerCore.IsSuppressed` is true (any registered predicate returns true;
+exceptions are logged and treated as false):
+
+- `TimerCore.FixedUpdate()` returns early (no transitions, accumulation, tag
+  rules, subsegment ticking, or marker ticking).
+- `TimerCore.Update()` skips pause accumulation, real-time accumulation, cheat
+  checks, and gameplay keybinds (`ResetKey`, `RetryKey`, `SubsegmentToggleKey`),
+  while still allowing `MenuKey` to toggle the settings panel.
+- Timing-boundary Harmony patches (`Game.AfterLoad`, `Game.EnterPassZone`,
+  `Game.Fall`) become no-ops.
 
 See [LOCALIZATION.md](LOCALIZATION.md) for the full file format,
 [CATEGORIES.md](CATEGORIES.md) for the built-in tags and
