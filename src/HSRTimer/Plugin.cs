@@ -64,6 +64,11 @@ namespace HSRTimer
             // an existing layout.ini). Idempotent; writes only on change.
             ConfigRepair.Run(config);
 
+            // 1.55 Unified PB store (R2.1): always-on IL and Mansion-prefix ML
+            //      personal-best tracking, loaded before any segment starts.
+            PbStore.Init(new PbStore());
+            PbStore.Instance.Load();
+
             // 1.6 Presets (R11): create the default preset on first load / upgrade
             //     and repair the selected preset to a valid one. Runs after config
             //     load/repair so the default snapshot reflects the effective config.

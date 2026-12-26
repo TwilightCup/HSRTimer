@@ -118,6 +118,7 @@ namespace HSRTimer
                     case "lang": CmdLang(rest); break;
                     case "preset": CmdPreset(rest); break;
                     case "sub": CmdSub(rest); break;
+                    case "pb": CmdPb(rest); break;
                     case "marker": CmdMarker(rest); break;
                     case "flags": CmdFlags(rest); break;
                     case "lc": CmdLc(rest); break;
@@ -2093,6 +2094,167 @@ namespace HSRTimer
         /// check/download run asynchronously and log their result to the BepInEx
         /// log (headless read path); this command only kicks them off / prints state.
         /// </summary>
+        private static void CmdPb(List<string> args)
+        {
+            var store = PbStore.Instance;
+            if (store == null)
+            {
+                Print("PbStore is not ready.");
+                return;
+            }
+            string action = args.Count > 0 ? args[0].ToLowerInvariant() : "list";
+            switch (action)
+            {
+                case "list":
+                {
+                    string filter = args.Count > 1 ? args[1].ToLowerInvariant() : "all";
+                    if (filter != "all" && filter != "il" && filter != "ml")
+                    {
+                        Print("Usage: hsr pb list [il|ml]");
+                        return;
+                    }
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"pb store: path={store.RecordsPath} mansionActive={store.IsMansionRunActive} lastMansionLevel={store.LastCompletedMansionLevel}");
+                    if (filter == "all" || filter == "il")
+                    {
+                        var il = store.GetAllIlRecords();
+                        sb.AppendLine($"IL records ({il.Count}):");
+                        for (int i = 0; i < il.Count; i++)
+                        {
+                            var r = il[i];
+                            sb.AppendLine($"  [{r.level_key}] ({r.category_key}) {r.total_ms} ms ({FormatNumber(r.total_ms / 1000.0)} s) {r.created_at}");
+                        }
+                    }
+                    if (filter == "all" || filter == "ml")
+                    {
+                        var ml = store.GetAllMlRecords();
+                        sb.AppendLine($"ML records ({ml.Count}):");
+                        for (int i = 0; i < ml.Count; i++)
+                        {
+                            var r = ml[i];
+                            string cat = !string.IsNullOrEmpty(r.standard_category) ? $" {r.standard_category}" : "";
+                            sb.AppendLine($"  [B0..B{r.end_level}{cat}] ({r.category_key}) {r.total_ms} ms ({FormatNumber(r.total_ms / 1000.0)} s) {r.created_at}");
+                        }
+                    }
+                    Print(sb.ToString());
+                    break;
+                }
+                case "get":
+                {
+                    if (args.Count < 3)
+                    {
+                        Print("Usage: hsr pb get il <levelKey> [category] | hsr pb get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                        return;
+                    }
+                    string kind = args[1].ToLowerInvariant();
+                    string category = args.Count >= 4
+                        ? args[3]
+                        : PbStore.ComputeCategoryKey(ConfigService.Instance != null ? ConfigService.Instance.EnabledTags : null);
+                    if (kind == "il")
+                    {
+                        string levelKey = args[2];
+                        long? ms = store.GetIlPbMs(levelKey, category);
+                        Print(ms.HasValue
+                            ? $"IL [{levelKey}] ({category}) = {ms.Value} ms ({FormatNumber(ms.Value / 1000.0)} s)"
+                            : $"IL [{levelKey}] ({category}) = none");
+                    }
+                    else if (kind == "ml")
+                    {
+                        if (!TryParsePbEndLevel(args[2], out int endLevel))
+                        {
+                            Print($"Invalid ML endpoint '{args[2]}'. Use 1..12 or Aztec%/Dark%/Steam%/Any%.");
+                            return;
+                        }
+                        long? ms = store.GetMlPrefixPbMs(endLevel, category);
+                        string std = PbStore.StandardCategoryForEndLevel(endLevel);
+                        string stdLabel = std != null ? $" {std}" : "";
+                        Print(ms.HasValue
+                            ? $"ML [B0..B{endLevel}{stdLabel}] ({category}) = {ms.Value} ms ({FormatNumber(ms.Value / 1000.0)} s)"
+                            : $"ML [B0..B{endLevel}{stdLabel}] ({category}) = none");
+                    }
+                    else
+                    {
+                        Print("Usage: hsr pb get il <levelKey> [category] | hsr pb get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                    }
+                    break;
+                }
+                case "clear":
+                {
+                    if (args.Count < 2)
+                    {
+                        Print("Usage: hsr pb clear all | hsr pb clear il <levelKey> [category] | hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                        return;
+                    }
+                    string kind = args[1].ToLowerInvariant();
+                    if (kind == "all")
+                    {
+                        store.ClearAll();
+                        Print("Cleared all IL and ML PB records.");
+                        return;
+                    }
+                    if (kind == "il")
+                    {
+                        if (args.Count < 3)
+                        {
+                            Print("Usage: hsr pb clear il <levelKey> [category]");
+                            return;
+                        }
+                        string levelKey = args[2];
+                        string category = args.Count >= 4 ? args[3] : null;
+                        bool removed = store.ClearIlPb(levelKey, category);
+                        string catLabel = category != null ? $"({category})" : "(all categories)";
+                        Print(removed
+                            ? $"Cleared IL PB for [{levelKey}] {catLabel}."
+                            : $"No IL PB found for [{levelKey}] {catLabel}.");
+                        return;
+                    }
+                    if (kind == "ml")
+                    {
+                        if (args.Count < 3)
+                        {
+                            Print("Usage: hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                            return;
+                        }
+                        if (!TryParsePbEndLevel(args[2], out int endLevel))
+                        {
+                            Print($"Invalid ML endpoint '{args[2]}'. Use 1..12 or Aztec%/Dark%/Steam%/Any%.");
+                            return;
+                        }
+                        string category = args.Count >= 4 ? args[3] : null;
+                        bool removed = store.ClearMlPb(endLevel, category);
+                        string catLabel = category != null ? $"({category})" : "(all categories)";
+                        Print(removed
+                            ? $"Cleared ML PB for [B0..B{endLevel}] {catLabel}."
+                            : $"No ML PB found for [B0..B{endLevel}] {catLabel}.");
+                        return;
+                    }
+                    Print("Usage: hsr pb clear all | hsr pb clear il <levelKey> [category] | hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                    break;
+                }
+                default:
+                    Print("Usage: hsr pb [list [il|ml]|get <il|ml> <key> [category]|clear <all|il <levelKey> [category]|ml <endLevel> [category]>]");
+                    break;
+            }
+        }
+
+        private static bool TryParsePbEndLevel(string token, out int endLevel)
+        {
+            endLevel = -1;
+            int? fromStd = PbStore.EndLevelForStandardCategory(token);
+            if (fromStd.HasValue)
+            {
+                endLevel = fromStd.Value;
+                return true;
+            }
+            if (int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
+                && n >= 1 && n <= PbStore.MaxMansionEndLevel)
+            {
+                endLevel = n;
+                return true;
+            }
+            return false;
+        }
+
         private static void CmdUpdate(List<string> args)
         {
             var updater = UpdaterService.Instance;
@@ -2372,6 +2534,7 @@ namespace HSRTimer
             sb.AppendLine("  hsr lang [list|set <code>|reload|current]");
             sb.AppendLine("  hsr preset [list|current|create <name>|apply [name]|save|delete <name>]");
             sb.AppendLine("  hsr sub [status|entries|clear|clientmode <status|on|off|auto>]");
+            sb.AppendLine("  hsr pb [list [il|ml]|get <il|ml> <key> [category]|clear <all|il <levelKey> [category]|ml <endLevel> [category]>]");
             sb.AppendLine("  hsr marker [status|list|feed|add ...|remove <id>|toggle <id>|clientmode <status|on|off|auto>|pb <ms>|pbclear|clear|save|reload]");
             sb.AppendLine("  hsr flags [list|raise <Reason>|clear [forgivable|soft|all]]");
             sb.AppendLine("  hsr lc [status|restart] | hsr config [path|files]");
@@ -2425,6 +2588,8 @@ namespace HSRTimer
                     return "hsr preset [list|current|create <name>|apply [name]|save|delete <name>]\r\nManage layout/marker presets (R11).";
                 case "sub":
                     return "hsr sub [status|entries|clear|clientmode <status|on|off|auto>]\r\nInspect the subsegment module: options, leaderboard entries, or clear runtime state. 'status' reports the user setting (enable/userEnabled) separately from any auto-disable sources (autoDisabled/autoReasons, e.g. the co-op client gate). 'clientmode' inspects/overrides the co-op client gate (R8.9): as a multiplayer client the module is disabled entirely ('on' forces that state for testing, 'auto' restores it).";
+                case "pb":
+                    return "hsr pb [list [il|ml]|get il <levelKey> [category]|get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]|clear all|clear il <levelKey> [category]|clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]]\r\nInspect or clear unified personal-best records stored in pb/records.json (R2.1). When [category] is omitted, 'get' uses the current active category key and 'clear' clears all categories for that key.";
                 case "marker":
                     return "hsr marker [status|list|feed|add <range|checkpoint|grab> ...|remove <id>|toggle <id>|clientmode <status|on|off|auto>|pb <total_ms>|pbclear|clear|save|reload]\r\nInspect/edit the current level's marker set. 'status' reports the user setting separately from any auto-disable sources (none today). In co-op any player can trigger markers (R10.10.1) but PB writes are host-only (R10.10.2); 'clientmode' inspects/forces that role for testing ('on' = co-op client, PB writes blocked, 'auto' restores it).";
                 case "flags":
