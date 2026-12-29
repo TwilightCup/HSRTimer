@@ -90,6 +90,8 @@ CUSTOM_TEXT_CONTENT:Content
 CUSTOM_TEXT_DELETE:Delete
 CUSTOM_TEXT_DELETE_CONFIRM:Confirm delete?
 CUSTOM_TEXT_DELETE_CANCEL:Cancel
+PANEL_TAG_DISPLAY:Tag display
+SETTINGS_USE_SHORT_TAG_NAMES:Use short tag names (e.g. CP, VO)
 PANEL_TAGS:Rule tags (multi-select)
 PANEL_NO_TAGS:No tag rules registered.
 PANEL_KEYBINDS:Keybinds

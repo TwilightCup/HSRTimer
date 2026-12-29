@@ -93,6 +93,40 @@ public class MyPlugin : BaseUnityPlugin
 enabled = NoFall
 ```
 
+### 短名称(`IShortNamedTagRule`)与 `TagDisplay`
+
+自定义标签规则可选实现 `IShortNamedTagRule`(`Tags/ITagRule.cs`),它是 `ITagRule` 的向后兼容扩展,用于为紧凑显示区域提供简短缩写(例如 2 字母代号):
+
+```csharp
+public interface IShortNamedTagRule : ITagRule
+{
+    string ShortName { get; }  // 例如 "NF";返回 null 或空字符串时回退到 Id
+}
+```
+
+若 `ShortName` 返回 `null` 或空字符串,HSRTimer 会回退到 `Id`。显示模式由 `SettingsModel.UseShortTagNames`(默认 `false`,持久化为 `settings.ini` 中的 `use_short_tag_names`)控制,在完整规范 ID 与短缩写之间切换 HUD 标签行、`{category}` 以及 `MarkersPanel` 类别标题。存储键(`tags.ini`、`pb/records.json`、`subsegment/pb/`、`markers/`)始终保留完整规范标签 ID。
+
+- **内置常量(`Tags/TagRuleRegistry.cs` 中的 `TagShortNames`)**:
+  - `Checkpoint` = `"CP"`
+  - `NoCheckpoint` = `"NC"`
+  - `Jumpless` = `"JL"`
+  - `Voiceline` = `"VO"`
+  - `Glitchless` = `"GL"`
+  - `NoEC` = `"NE"`
+  - `Coop`(`"Co-op"`) = `"CO"`
+  - 无标签回退仍为 `"Any"`。
+- **纯标签短名称(`Tags/TagLabels.cs` 中的 `TagLabels.ShortName(string tagId)`)**:
+  - 对 `"Co-op"`(不区分大小写)返回 `"CO"`,否则返回 `null`。
+- **格式化与解析(`Tags/TagDisplay.cs` 中的 `TagDisplay` 静态辅助类)**:
+  - `UseShortNames(ConfigService cfg = null)` —— 返回当前设置是否启用短名称(默认 `false`)。
+  - `ShortName(string tagId)` —— 返回已注册或内置的短名称,否则回退到去除首尾空白后的输入。
+  - `CanonicalId(string tagId)` —— 返回规范标签 ID,未知输入保留原样(去首尾空白)。
+  - `ResolveId(string idOrShort)` —— 按不区分大小写方式解析完整 ID 或短名称(ID 匹配优先于短名称匹配);无匹配时返回 `null`。
+  - `FormatTag(string tagId, bool useShort)` / `FormatTag(string tagId, ConfigService cfg = null)` —— 将单个标签格式化为短名称或规范 ID。
+  - `FormatTags(IList<string> tagIds, bool useShort, string separator = ", ", string emptyFallback = "")` / `FormatTags(IList<string> tagIds, ConfigService cfg = null, string separator = ", ", string emptyFallback = "")` —— 按分隔符与空值回退格式化标签列表。
+  - `FormatCategoryKey(string categoryKey, bool useShort)` / `FormatCategoryKey(string categoryKey, ConfigService cfg = null)` —— 格式化 `+` 分隔的类别键;null、空串或 `"Any"` 返回 `"Any"`。
+  - `FormatCategoryKeyShort(string categoryKey)` —— 始终以短名称格式化类别键。
+
 ### 自定义无效原因
 
 内置 `InvalidReason` 枚举覆盖标准原因。若需完全自定义原因,可复用内置原因(如 `CheatCode`),或另行建模自己的标记,并通过面板自定义文本机制呈现。(未来版本将提供通用原因注册表;v1 暂请复用内置项。)
@@ -368,7 +402,7 @@ HudDisplayOverride.Unregister("MyReplayPlugin");
 
 - 计时行:`GameTimeSeconds`、`RealTimeSeconds`(`null` 显示为 `--:--`)、`RealTimeAtLastSegmentSeconds`、`SegmentSeconds`、`TotalAtLastSegmentSeconds`、`LastSegmentSeconds`、`LastRunSeconds`(非空时显示)与 `WakeUpSeconds`。
 - `CurrentState`(`GameState`,默认为 `GameState.PlayingLevel`)。
-- `EnabledTags`(`string[]`):`null` 回退到实时 `ConfigService.EnabledTags`;空数组隐藏标签行并在 `{category}` 中显示无标签;非空数组显示本地化标签名。
+- `EnabledTags`(`string[]`):`null` 回退到实时 `ConfigService.EnabledTags`;空数组隐藏标签行并在 `{category}` 中显示无标签;非空数组显示完整规范标签 ID 或短缩写(由 `SettingsModel.UseShortTagNames` 控制),不再显示本地化标签名。
 - `InvalidReasons`(`string[]`):`null` 或空数组不显示无效横幅;非空数组按不区分大小写的 `InvalidReason` 枚举本地化(未知字符串原样显示)并渲染红色 `INVALID_RUN` 横幅。覆盖激活期间绝不显示实时 `TimerCore.State.Flags`。
 
 行为说明:

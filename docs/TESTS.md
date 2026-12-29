@@ -53,7 +53,7 @@ persist to the normal `settings.ini` / `tags.ini` / `layout.ini` files.
 | `hsr panel [open\|close\|toggle\|status]` | Control the settings panel |
 | `hsr leaderboard [cycle\|show\|hide\|mode <Subsegment\|Markers>\|status]` | Control the leaderboard HUD |
 | `hsr layout [status\|row ...\|column ...\|text ...\|get <key>\|set <key> <value>]` | Inspect/edit the HUD layout (columns use 1-based row positions) |
-| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id>\|disable <id>\|set <id> <on\|off>]` | Toggle enabled tag rules; inspect/force the auto Co-op label |
+| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id\|short>\|disable <id\|short>\|set <id\|short> <on\|off>]` | Toggle enabled tag rules (by full ID or short abbreviation); inspect/force the auto Co-op label |
 | `hsr lang [list\|set <code>\|reload\|current]` | Manage localization |
 | `hsr preset [list\|current\|create <name>\|apply [name]\|save\|delete <name>]` | Manage presets (R11) |
 | `hsr sub [status\|entries\|clear\|clientmode <status\|on\|off\|auto>]` | Inspect/clear the subsegment module; inspect/force the co-op client gate |
@@ -71,7 +71,7 @@ and `LayoutModel`. Common examples:
 
 - `auto_reset`, `force_frame_timing`, `restart_clears_forgivable`, `retry_min_dwell`
 - `retry_level_override_enabled`, `retry_level_override`
-- `show_hud`
+- `show_hud`, `use_short_tag_names`
 - `only_record_first_wake_up_time`, `center_loading_saving`, `language`
 - `reset_key`, `retry_key`, `menu_key`, `hud_toggle_key`
 - `subsegment_enable`, `subsegment_pb_path`, `subsegment_load_path`,
@@ -209,17 +209,28 @@ as `Ec xN` / `Ssg xN` etc.
 ```text
 hsr tag list
 hsr tag enable Checkpoint
-hsr tag enable Jumpless
+hsr tag enable vo                  # accepts short abbreviation (case-insensitive)
+hsr tag set cp on
 hsr tag set NoEC on
 hsr tag disable Jumpless
 hsr tag set NoCheckpoint off
-hsr status          # enabled tags are listed
+hsr get use_short_tag_names
+hsr set use_short_tag_names true   # HUD tags line + {category} show e.g. CP, VO
+hsr set use_short_tag_names false  # back to full IDs e.g. Checkpoint, Voiceline
+hsr status                         # tags: ... | mode=<short|full> display=<formatted>
 ```
 
-Tag changes persist to `tags.ini` immediately.
+Tag changes persist to `tags.ini` immediately (always as full canonical tag
+IDs). `hsr tag list` prints `mode: <short|full> | display: <formatted>` and
+shows each tag's short abbreviation alongside its ID (e.g.
+`Checkpoint(CP) [on]`, `Co-op(CO) [off]`). `hsr tag enable`, `disable`, and
+`set` accept either the full tag ID or its short abbreviation case-insensitively
+(exact/case-insensitive ID matches take priority over short-name matches).
+`hsr status` appends `| mode=<short|full> display=<formatted>` on the `tags:`
+line.
 
 **Auto label `Co-op` (R3.10).** `hsr tag list` shows label tags on their own
-`labels (auto):` line with their live state — `Co-op [on]` only while a
+`labels (auto):` line with their live state — `Co-op(CO) [on]` only while a
 multiplayer session is active (`server=` / `client=` in `hsr status`), `[off]`
 in single-player. The label cannot be toggled like a rule tag:
 
@@ -233,15 +244,16 @@ state):
 
 ```text
 hsr tag label status      # effective / net / override
-hsr tag label on          # force the label on (HUD tags line + {category} show "Co-op")
+hsr tag label on          # force the label on (HUD tags line + {category} show "Co-op" or "CO")
 hsr tag label off
 hsr tag label auto        # back to auto (on only while in multiplayer)
 ```
 
 Verify the real cycle: host or join a co-op game → `hsr tag list` shows
-`Co-op [on]` and the HUD "Tags" line / `{category}` template include
-"Co-op" (English UI) / "多人" (Chinese UI); leave the session → it turns `[off]` again. The label is never
-persisted: `hsr get all` (tags section) and `tags.ini` never contain `Co-op`.
+`Co-op(CO) [on]` and the HUD "Tags" line / `{category}` template include
+"Co-op" (`use_short_tag_names = false`) or "CO" (`use_short_tag_names = true`);
+leave the session → it turns `[off]` again. The label is never persisted:
+`hsr get all` (tags section) and `tags.ini` never contain `Co-op`.
 
 ### 4. HUD / layout (R2)
 
@@ -548,7 +560,8 @@ Notes:
 - [ ] `hsr panel open/close` opens/closes the settings panel.
 - [ ] The About tab (first in the navigation) shows name/version/license and the repository button; `hsr about` matches it.
 - [ ] `hsr update check` reports up to date / shows a newer release / shows a one-line error (offline), and `hsr update apply` installs the DLL (R13).
-- [ ] `hsr tag enable/disable` changes the enabled tags and persists them.
+- [ ] `hsr tag enable/disable/set` accepts full IDs and short abbreviations (e.g. `vo`, `cp`) and persists canonical IDs.
+- [ ] `hsr set use_short_tag_names true|false` switches `hsr tag list` / `hsr status` (`mode=` / `display=`) and HUD tags line / `{category}` between short abbreviations and full canonical IDs.
 - [ ] `hsr set language zh-Hans` switches UI language.
 - [ ] `hsr layout row list/add/remove/clear` changes the HUD rows (per 1-based position), including adding `PrevRt`, `LastRun` and `WakeUpTime`.
 - [ ] `hsr layout column new/remove` appends/deletes columns, and `hsr set show_real_time` / `show_wake_up_time` are no longer accepted (the rows are column positions now).

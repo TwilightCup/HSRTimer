@@ -151,7 +151,7 @@ namespace HSRTimer
                 return;
             }
 
-            GUILayout.Label((_levelPage.DisplayName ?? _levelPage.LevelKey ?? "?") + "  [" + _currentCategory + "]", label);
+            GUILayout.Label((_levelPage.DisplayName ?? _levelPage.LevelKey ?? "?") + "  [" + TagDisplay.FormatCategoryKey(_currentCategory, cfg) + "]", label);
 
             // If the active tag set changed, the marker data lives under the new
             // category key — reload so the page always edits the visible set.

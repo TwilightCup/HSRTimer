@@ -1,3 +1,5 @@
+using System;
+
 namespace HSRTimer
 {
     /// <summary>
@@ -32,6 +34,14 @@ namespace HSRTimer
         public static string DisplayNameKey(string tagId)
         {
             if (tagId == Coop) return "TAG_COOP";
+            return null;
+        }
+
+        /// <summary>Short name (e.g., 2-letter abbreviation) for a label tag, or null.</summary>
+        public static string ShortName(string tagId)
+        {
+            if (string.Equals(tagId, Coop, StringComparison.OrdinalIgnoreCase))
+                return TagShortNames.Coop;
             return null;
         }
     }

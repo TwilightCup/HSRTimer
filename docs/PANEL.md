@@ -146,11 +146,20 @@ HSRTimer saves.
 
 ## Category
 
+- **Tag display** — `use_short_tag_names` (`settings.ini`, default `false`),
+  toggled via **Use short tag names (e.g. CP, VO)**. Controls whether the HUD
+  tags line, `{category}` template variable, and Markers level page
+  `[category]` header show canonical full tag IDs (default, e.g. `Checkpoint,
+  Voiceline`) or 2-letter short names (e.g. `CP, VO`) — neither uses localized
+  tag names. Storage keys (`tags.ini`, `pb/records.json`, `subsegment/pb/`,
+  `markers/`, `category_key`) always remain full canonical tag IDs.
 - **Rule tags** — a multi-select of every registered rule tag (the six built-in
   tags: `Checkpoint`, `NoCheckpoint`, `Jumpless`, `Voiceline`, `Glitchless`, `NoEC`, plus
   any custom tags registered by other plugins — see [EXTENDING.md](EXTENDING.md)).
-  Checking a tag enables it; unchecking disables it. There are no category
-  presets — this tag set *is* the active rule set. Changes are live and
+  Each checkbox displays the localized tag name alongside `[ID / Short]` (for
+  example, `检查点  [Checkpoint / CP]` in Chinese) so both forms are easy to
+  recognize. Checking a tag enables it; unchecking disables it. There are no
+  category presets — this tag set *is* the active rule set. Changes are live and
   persisted to `tags.ini` on close/exit.
 
 ## Subsegment
@@ -172,7 +181,9 @@ HSRTimer saves.
   levels: **Main Dreams** (built-in levels), **Extra Dreams**
   (editor-pick levels), and **Workshop**. Each level button opens that level's
   marker page.
-- **Level page** — a **Back** button, the list of the level's markers (each
+- **Level page** — a **Back** button, the `[category]` header (following
+  `use_short_tag_names`: canonical full tag IDs or 2-letter short names; `Any`
+  when untagged), the list of the level's markers (each
   row expands into its editor), and a **New marker** button at the bottom
   (visible only while edit mode is on).
 - **Marker editor** — a name text field and a type dropdown (Range trigger /

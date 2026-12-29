@@ -42,7 +42,7 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 | `hsr panel [open\|close\|toggle\|status]` | 控制设置面板 |
 | `hsr leaderboard [cycle\|show\|hide\|mode <Subsegment\|Markers>\|status]` | 控制排行榜 HUD |
 | `hsr layout [status\|row ...\|column ...\|text ...\|get <key>\|set <key> <value>]` | 查看 / 编辑 HUD 布局(列内为 1 基行位置) |
-| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id>\|disable <id>\|set <id> <on\|off>]` | 开关启用的标签规则;查看/强制自动 Co-op 标签 |
+| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id\|short>\|disable <id\|short>\|set <id\|short> <on\|off>]` | 开关启用的标签规则(支持完整 ID 或短缩写);查看/强制自动 Co-op 标签 |
 | `hsr lang [list\|set <code>\|reload\|current]` | 管理本地化 |
 | `hsr preset [list\|current\|create <name>\|apply [name]\|save\|delete <name>]` | 管理预设(R11) |
 | `hsr sub [status\|entries\|clear\|clientmode <status\|on\|off\|auto>]` | 查看 / 清空分段模块;查看 / 强制合作客机门控 |
@@ -59,7 +59,7 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 
 - `auto_reset`、`force_frame_timing`、`restart_clears_forgivable`、`retry_min_dwell`
 - `retry_level_override_enabled`、`retry_level_override`
-- `show_hud`
+- `show_hud`、`use_short_tag_names`
 - `only_record_first_wake_up_time`、`center_loading_saving`、`language`
 - `reset_key`、`retry_key`、`menu_key`、`hud_toggle_key`
 - `subsegment_enable`、`subsegment_pb_path`、`subsegment_load_path`、
@@ -162,16 +162,24 @@ hsr flags clear all
 ```text
 hsr tag list
 hsr tag enable Checkpoint
-hsr tag enable Jumpless
+hsr tag enable vo                  # 支持短缩写(不区分大小写)
+hsr tag set cp on
 hsr tag set NoEC on
 hsr tag disable Jumpless
 hsr tag set NoCheckpoint off
-hsr status          # 会列出已启用的标签
+hsr get use_short_tag_names
+hsr set use_short_tag_names true   # HUD 标签行与 {category} 显示如 CP, VO
+hsr set use_short_tag_names false  # 恢复完整 ID,如 Checkpoint, Voiceline
+hsr status                         # tags: ... | mode=<short|full> display=<formatted>
 ```
 
-标签改动会立即持久化到 `tags.ini`。
+标签改动会立即持久化到 `tags.ini`(始终保存完整规范标签 ID)。`hsr tag list` 会输出
+`mode: <short|full> | display: <formatted>`,并在每个标签旁显示其短缩写(例如
+`Checkpoint(CP) [on]`、`Co-op(CO) [off]`)。`hsr tag enable`、`disable` 与 `set`
+接受完整标签 ID 或短缩写(不区分大小写;ID 匹配优先于短名称匹配)。`hsr status` 会在
+`tags:` 行末尾追加 `| mode=<short|full> display=<formatted>`。
 
-**自动标签 `Co-op`(R3.10)。** `hsr tag list` 会在独立的 `labels (auto):` 行中列出标签型标签及其实时状态 —— 仅在多人会话期间(`hsr status` 中的 `server=` / `client=`)显示 `Co-op [on]`,单人模式下为 `[off]`。该标签无法像规则标签一样手动开关:
+**自动标签 `Co-op`(R3.10)。** `hsr tag list` 会在独立的 `labels (auto):` 行中列出标签型标签及其实时状态 —— 仅在多人会话期间(`hsr status` 中的 `server=` / `client=`)显示 `Co-op(CO) [on]`,单人模式下为 `[off]`。该标签无法像规则标签一样手动开关:
 
 ```text
 hsr tag set Co-op on      # 会被拒绝:"is an auto label ... cannot be toggled manually"
@@ -181,12 +189,12 @@ hsr tag set Co-op on      # 会被拒绝:"is an auto label ... cannot be toggled
 
 ```text
 hsr tag label status      # effective / net / override
-hsr tag label on          # 强制开启(HUD"规则标签"行与 {category} 显示 "Co-op")
+hsr tag label on          # 强制开启(HUD 标签行与 {category} 显示 "Co-op" 或 "CO")
 hsr tag label off
 hsr tag label auto        # 恢复自动(仅在多人会话期间开启)
 ```
 
-验证真实周期:主持或加入合作游戏 → `hsr tag list` 显示 `Co-op [on]`,且 HUD 的"规则标签"行 / `{category}` 模板变量包含 "多人"(中文界面;英文界面为 "Co-op");离开会话 → 变回 `[off]`。该标签从不持久化:`hsr get all`(tags 段)与 `tags.ini` 中永远不会有 `Co-op`。
+验证真实周期:主持或加入合作游戏 → `hsr tag list` 显示 `Co-op(CO) [on]`,且 HUD 的标签行 / `{category}` 模板变量包含 `"Co-op"`(`use_short_tag_names = false`)或 `"CO"`(`use_short_tag_names = true`);离开会话 → 变回 `[off]`。该标签从不持久化:`hsr get all`(tags 段)与 `tags.ini` 中永远不会有 `Co-op`。
 
 ### 4. HUD / 布局(R2)
 
@@ -407,7 +415,8 @@ hsr update base clear                         # 恢复真实仓库基地址
 - [ ] `hsr panel open/close` 打开 / 关闭设置面板。
 - [ ] 关于标签页(导航第一项)显示名称 / 版本 / 许可证与仓库按钮;`hsr about` 与之匹配。
 - [ ] `hsr update check` 报告已最新 / 显示更新版本 / 离线时显示一行错误,`hsr update apply` 安装 DLL(R13)。
-- [ ] `hsr tag enable/disable` 改变启用的标签并持久化。
+- [ ] `hsr tag enable/disable/set` 支持完整 ID 与短缩写(如 `vo`、`cp`)并持久化规范 ID。
+- [ ] `hsr set use_short_tag_names true|false` 在短缩写与完整规范 ID 之间切换 `hsr tag list` / `hsr status`(`mode=` / `display=`)以及 HUD 标签行 / `{category}`。
 - [ ] `hsr set language zh-Hans` 切换界面语言。
 - [ ] `hsr layout row list/add/remove/clear` 改变 HUD 行(按 1 基位置),含添加 `PrevRt`、`LastRun` 与 `WakeUpTime`。
 - [ ] `hsr layout column new/remove` 追加 / 删除列,`hsr set show_real_time` / `show_wake_up_time` 不再被接受(这些行现在是列位置)。

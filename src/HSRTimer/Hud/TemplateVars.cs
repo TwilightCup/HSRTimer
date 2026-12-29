@@ -82,45 +82,24 @@ namespace HSRTimer
 
         /// <summary>
         /// There are no category presets; {category} renders the enabled tags
-        /// (localized), or a fallback when none are enabled. Public so the HUD
-        /// can reuse it for its "current rule tags" line. Rule tags resolve
-        /// their display name through their registered <see cref="ITagRule"/>;
-        /// label tags (see <see cref="TagLabels"/>, R3.10) resolve it through
-        /// their own display-name key.
+        /// as full canonical tag IDs or 2-letter abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>), or a fallback when
+        /// none are enabled. Public so the HUD can reuse it for its "current
+        /// rule tags" line.
         /// </summary>
         public static string CategoryName(ConfigService cfg)
             => CategoryName(cfg, cfg != null && cfg.EnabledTags != null ? cfg.EnabledTags.Tags : null);
 
         /// <summary>
-        /// Format an explicit list of tag IDs as localized display names joined
-        /// by <c>", "</c>, or the localized no-tags fallback when null or empty.
+        /// Format an explicit list of tag IDs as full canonical tag IDs or
+        /// 2-letter abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>) joined by <c>", "</c>,
+        /// or the localized no-tags fallback when null or empty.
         /// </summary>
         public static string CategoryName(ConfigService cfg, IList<string> tagIds)
         {
-            if (tagIds == null || tagIds.Count == 0)
-                return cfg != null ? cfg.Localization.Get("TEMPLATE_NO_TAGS") : "(no tags)";
-            var sb = new StringBuilder();
-            for (int i = 0; i < tagIds.Count; i++)
-            {
-                string rawTagId = tagIds[i];
-                if (string.IsNullOrEmpty(rawTagId))
-                    continue;
-                string tagId = rawTagId.Trim();
-                if (tagId.Length == 0)
-                    continue;
-                var rule = TagRuleRegistry.Instance != null ? TagRuleRegistry.Instance.Find(tagId) : null;
-                string displayKey = rule != null
-                    ? rule.DisplayNameKey
-                    : TagLabels.DisplayNameKey(tagId);
-                string label = !string.IsNullOrEmpty(displayKey) && cfg != null
-                    ? cfg.Localization.Get(displayKey)
-                    : tagId;
-                if (sb.Length > 0) sb.Append(", ");
-                sb.Append(label);
-            }
-            if (sb.Length == 0)
-                return cfg != null ? cfg.Localization.Get("TEMPLATE_NO_TAGS") : "(no tags)";
-            return sb.ToString();
+            string noTags = cfg != null ? cfg.Localization.Get("TEMPLATE_NO_TAGS") : "(no tags)";
+            return TagDisplay.FormatTags(tagIds, cfg, ", ", noTags);
         }
     }
 }

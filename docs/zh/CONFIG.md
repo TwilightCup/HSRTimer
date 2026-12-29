@@ -21,6 +21,7 @@ retry_level_override =
 show_hud = true
 only_record_first_wake_up_time = false
 center_loading_saving = false
+use_short_tag_names = false
 language = en
 reset_key = Backspace
 retry_key = R
@@ -39,6 +40,7 @@ hud_toggle_key = PageUp
 | `show_hud` | true/false | true | R2.5.1 |
 | `only_record_first_wake_up_time` | true/false | false | R2.5.5 —— 恢复原来的起身时间机制:只记录本关开始后的第一次起身,后续重生、加载存档点或重新开始关卡不重置。设置面板(**界面 → 计时器HUD**)中始终显示 |
 | `center_loading_saving` | true/false | false | 将游戏自带的右上角"加载/保存"进度提示移动到画面顶部居中(位于界面页顶部) |
+| `use_short_tag_names` | true/false | false | 控制 HSRTimer 的 HUD 标签行、`{category}` 模板变量与 `MarkersPanel` 类别标题显示完整规范标签 ID(`false`,如 `Checkpoint, Voiceline`)还是 2 字母缩写(`true`,如 `CP, VO`)。HUD 标签行 / `{category}` 不再显示本地化标签名。存储键(`tags.ini`、`pb/records.json`、`subsegment/pb/`、`markers/`)始终保留完整规范标签 ID。 |
 | `language` | BCP-47 代码 | en | 对应一个 `lang/<code>.txt` |
 | `reset_key` | KeyCode | Backspace | 重置成绩键 |
 | `retry_key` | KeyCode | R | 重试关卡键 |
@@ -64,6 +66,7 @@ enabled = Checkpoint, Jumpless
 
 - `enabled` —— 逗号分隔的标签 id。内置 id:`Checkpoint`、`NoCheckpoint`、`Jumpless`、`Voiceline`、`Glitchless`、`NoEC`。第三方插件的自定义标签用其自身的 id(见 [EXTENDING.md](EXTENDING.md))。留空即为纯任意%(仅受通用有效性约束)。
 - 自动的 `Co-op` 标签(R3.10)由引擎在运行时管理,**永远不会写入** `tags.ini`,因此无法在此处启用;它在多人会话期间自动开启(见 [CATEGORIES.md](CATEGORIES.md))。
+- 内置 2 字母缩写(`TagShortNames`,在 `use_short_tag_names = true` 时用于显示):`Checkpoint`(`CP`)、`NoCheckpoint`(`NC`)、`Jumpless`(`JL`)、`Voiceline`(`VO`)、`Glitchless`(`GL`)、`NoEC`(`NE`)、`Co-op`(`CO`)。无标签时的回退值仍为 `Any`。`tags.ini` 始终保存完整规范标签 ID,不会写入缩写。
 
 见 [CATEGORIES.md](CATEGORIES.md)。
 

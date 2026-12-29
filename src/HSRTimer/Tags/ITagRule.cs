@@ -57,4 +57,15 @@ namespace HSRTimer
         /// <summary>Called once at segment (level) end.</summary>
         void OnLevelExit(ValidationContext ctx);
     }
+
+    /// <summary>
+    /// Optional extension of <see cref="ITagRule"/> providing a concise short
+    /// name (such as a 2-letter abbreviation) for compact display surfaces.
+    /// Returning null or an empty string falls back to <see cref="ITagRule.Id"/>.
+    /// </summary>
+    public interface IShortNamedTagRule : ITagRule
+    {
+        /// <summary>Concise short name for this tag (e.g., "CP"), or null/empty to fall back to <see cref="ITagRule.Id"/>.</summary>
+        string ShortName { get; }
+    }
 }

@@ -4,9 +4,10 @@ namespace HSRTimer
     /// R3.5 Jumpless tag: the player must not jump. Watches the local player's
     /// jump flag and raises an invalid reason on a false→true transition.
     /// </summary>
-    public sealed class JumplessTagRule : ITagRule
+    public sealed class JumplessTagRule : IShortNamedTagRule
     {
         public string Id => TagIds.Jumpless;
+        public string ShortName => TagShortNames.Jumpless;
         public string DisplayNameKey => "TAG_JUMPLESS";
 
         // Edge detection across ticks.

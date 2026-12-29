@@ -12,9 +12,10 @@ namespace HSRTimer
     /// A 0.2 s debounce keeps a burst of rapid grabs from raising the same EC
     /// flag more than once per interval.
     /// </summary>
-    public sealed class NoEcTagRule : ITagRule
+    public sealed class NoEcTagRule : IShortNamedTagRule
     {
         public string Id => TagIds.NoEC;
+        public string ShortName => TagShortNames.NoEC;
         public string DisplayNameKey => "TAG_NO_EC";
 
         /// <summary>Maximum allowed rise above the airborne baseline before a grab is EC.</summary>

@@ -197,9 +197,11 @@ namespace HSRTimer
             float ey = bottomY;
 
             // Current rule tags: one line right under the timer rows listing the
-            // enabled tags (localized). Skipped when none are enabled. Rendered
-            // before the tag extras and the invalid banner; the marker-edit-mode
-            // block is drawn last, at the very bottom of the HUD.
+            // enabled tags as canonical tag IDs or short abbreviations
+            // (controlled by SettingsModel.UseShortTagNames). Skipped when none
+            // are enabled. Rendered before the tag extras and the invalid
+            // banner; the marker-edit-mode block is drawn last, at the very
+            // bottom of the HUD.
             ey += DrawTagsLine(cfg, loc, layout, x, ey, overrideSnap);
 
             if (overrideSnap != null)
@@ -261,9 +263,11 @@ namespace HSRTimer
             }
         }
 
-        /// <summary>One line listing the currently enabled rule tags (localized), directly
-        /// under the timer rows. Returns the vertical space consumed (0 when no tags
-        /// are enabled, so the line is omitted entirely).</summary>
+        /// <summary>One line listing the currently enabled rule tags as canonical
+        /// tag IDs or short abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>), directly under the timer
+        /// rows. Returns the vertical space consumed (0 when no tags are enabled,
+        /// so the line is omitted entirely).</summary>
         private float DrawTagsLine(ConfigService cfg, LocalizationService loc, LayoutModel layout, float x, float y,
                                    HudDisplaySnapshot overrideSnap)
         {
