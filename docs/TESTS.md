@@ -73,7 +73,7 @@ and `LayoutModel`. Common examples:
 - `retry_level_override_enabled`, `retry_level_override`
 - `show_hud`
 - `only_record_first_wake_up_time`, `center_loading_saving`, `language`
-- `reset_key`, `retry_key`, `menu_key`
+- `reset_key`, `retry_key`, `menu_key`, `hud_toggle_key`
 - `subsegment_enable`, `subsegment_pb_path`, `subsegment_load_path`,
   `subsegment_toggle_key`, `subsegment_multi_project`,
   `subsegment_debug_logging`

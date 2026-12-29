@@ -25,6 +25,7 @@ language = en
 reset_key = Backspace
 retry_key = R
 menu_key = Home
+hud_toggle_key = PageUp
 ```
 
 | 键 | 取值 | 默认 | 说明 |
@@ -42,6 +43,7 @@ menu_key = Home
 | `reset_key` | KeyCode | Backspace | 重置成绩键 |
 | `retry_key` | KeyCode | R | 重试关卡键 |
 | `menu_key` | KeyCode | Home | 打开/关闭设置面板键 |
+| `hud_toggle_key` | KeyCode | PageUp | R2.5.1 —— 切换计时器 HUD 显示(`show_hud`) |
 
 > **暂停 / 菜单行为为固定行为**:暂停期间始终计时,菜单 / 大厅期间始终不计时。不存在 `count_in_pause` 或 `count_in_menu` 设置。唯一例外是 `force_frame_timing`(R1.12):开启后暂停时间完全不计入(游戏时间只随物理帧前进,暂停期间冻结)。
 

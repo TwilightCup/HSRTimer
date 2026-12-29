@@ -64,10 +64,11 @@ namespace HSRTimer
         // tags.ini (see EnabledTagsModel). Only the language choice lives here.
         public string CurrentLang = "en";
 
-        // ── Keybinds (R1.7.1 reset, R6.1 retry, settings panel) ──
+        // ── Keybinds (R1.7.1 reset, R6.1 retry, settings panel, R2.5.1 HUD toggle) ──
         public KeyCode ResetKey = KeyCode.Backspace;
         public KeyCode RetryKey = KeyCode.R;
         public KeyCode MenuKey = KeyCode.Home;
+        public KeyCode HudToggleKey = KeyCode.PageUp;
 
         // ── Subsegment (R8) ─────────────────────────────────────────────
         public bool SubsegmentEnable = true;
@@ -165,6 +166,7 @@ namespace HSRTimer
                     case "reset_key": ResetKey = ParseKeyCode(value, ResetKey); break;
                     case "retry_key": RetryKey = ParseKeyCode(value, RetryKey); break;
                     case "menu_key": MenuKey = ParseKeyCode(value, MenuKey); break;
+                    case "hud_toggle_key": HudToggleKey = ParseKeyCode(value, HudToggleKey); break;
                     default:
                         Plugin.Logger.LogWarning($"HSRTimer: settings.ini: unknown key '{key}', ignored.");
                         break;
@@ -278,6 +280,7 @@ namespace HSRTimer
                 ["reset_key"] = ResetKey.ToString(),
                 ["retry_key"] = RetryKey.ToString(),
                 ["menu_key"] = MenuKey.ToString(),
+                ["hud_toggle_key"] = HudToggleKey.ToString(),
             };
             var sub = new Dictionary<string, string>
             {

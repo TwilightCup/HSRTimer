@@ -77,7 +77,8 @@ HSRTimer saves.
   selection is persisted in `settings.ini` (`[Presets] Current`). The built-in
   `default` preset is created automatically on first load/upgrade and cannot be
   deleted. See [CONFIG.md](CONFIG.md).
-- **Keybinds** — reset / retry / settings / leaderboard mode-cycle keys. The
+- **Keybinds** — reset / retry / settings / toggle timer HUD / leaderboard
+  mode-cycle keys. The
   leaderboard mode-cycle key cycles the shared leaderboard HUD through hidden →
   the available content modes → hidden; a mode whose module is disabled (user
   setting or an auto-disable mechanism, e.g. the co-op client gate) is skipped,

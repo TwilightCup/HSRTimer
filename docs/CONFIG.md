@@ -30,6 +30,7 @@ category = any
 reset_key = Backspace
 retry_key = R
 menu_key = Home
+hud_toggle_key = PageUp
 ```
 
 | Key | Values | Default | Notes |
@@ -48,6 +49,7 @@ menu_key = Home
 | `reset_key` | KeyCode | Backspace | reset-run keybind |
 | `retry_key` | KeyCode | R | retry-level keybind |
 | `menu_key` | KeyCode | Home | open/close the settings panel |
+| `hud_toggle_key` | KeyCode | PageUp | R2.5.1 — toggle timer HUD visibility (`show_hud`) |
 
 > **Pause/menu behavior is fixed**: time while paused is always counted, and
 > menu/lobby time is never counted. There are no `count_in_pause` or

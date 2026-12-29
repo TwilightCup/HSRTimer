@@ -350,7 +350,7 @@ TimerCore.UnregisterSuppression("MyReplayPlugin");
 当 `TimerCore.IsSuppressed` 为真(任一已注册谓词返回 true;异常会被记录日志并视作 false)时:
 
 - `TimerCore.FixedUpdate()` 提前返回(不执行状态转移、计时累加、标签规则、子分段或标记逻辑)。
-- `TimerCore.Update()` 跳过暂停补时、现实时间累加、作弊检测与游戏内快捷键(`ResetKey`、`RetryKey`、`SubsegmentToggleKey`),但仍允许 `MenuKey` 开关设置面板。
+- `TimerCore.Update()` 跳过暂停补时、现实时间累加、作弊检测与游戏内快捷键(`ResetKey`、`RetryKey`、`SubsegmentToggleKey`),但仍允许 `MenuKey` 开关设置面板以及 `HudToggleKey` 切换计时器 HUD 显示。
 - 计时边界 Harmony 补丁(`Game.AfterLoad`、`Game.EnterPassZone`、`Game.Fall`)成为空操作。
 - 实时叠加层(`LeaderboardHud`、`MarkerOverlay`,以及 `TimerHud` 中的标记编辑模式提示与坐标轴指示器)会被隐藏。
 

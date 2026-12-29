@@ -61,7 +61,7 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 - `retry_level_override_enabled`、`retry_level_override`
 - `show_hud`
 - `only_record_first_wake_up_time`、`center_loading_saving`、`language`
-- `reset_key`、`retry_key`、`menu_key`
+- `reset_key`、`retry_key`、`menu_key`、`hud_toggle_key`
 - `subsegment_enable`、`subsegment_pb_path`、`subsegment_load_path`、
   `subsegment_toggle_key`、`subsegment_multi_project`、`subsegment_debug_logging`
 - `markers_enable`、`markers_edit_mode`、`markers_path`、`markers_debug_logging`、

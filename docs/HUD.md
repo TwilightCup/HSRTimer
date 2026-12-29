@@ -229,8 +229,9 @@ main block's offset.
 
 ## Show / hide
 
-Toggle the whole timer via the settings panel (default key `Home`), or set
-`show_hud = false` in `settings.ini`.
+Toggle the whole timer via the **Toggle Timer HUD Key** (default `PageUp`,
+`hud_toggle_key` in `settings.ini`), via the settings panel (default key
+`Home`), or by setting `show_hud = false` in `settings.ini`.
 
 ## Game Loading/Saving indicator
 

@@ -254,6 +254,13 @@ namespace HSRTimer
             {
                 if (InputUtil.GetKeyDown(_cfg.Settings.MenuKey) && SettingsPanel.Instance != null)
                     SettingsPanel.Instance.Toggle();
+                else if ((SettingsPanel.Instance == null || !SettingsPanel.Instance.IsVisible)
+                    && MenuSystem.keyboardState == KeyboardState.None
+                    && InputUtil.GetKeyDown(_cfg.Settings.HudToggleKey))
+                {
+                    _cfg.Settings.ShowHud = !_cfg.Settings.ShowHud;
+                    _cfg.SaveSettings();
+                }
                 return;
             }
 
@@ -779,6 +786,12 @@ namespace HSRTimer
             // typo (same guard as RetryAction R6.1.2a).
             if (MenuSystem.keyboardState != KeyboardState.None)
                 return;
+
+            if (InputUtil.GetKeyDown(s.HudToggleKey))
+            {
+                s.ShowHud = !s.ShowHud;
+                _cfg.SaveSettings();
+            }
 
             if (LeaderboardHud.Instance != null && InputUtil.GetKeyDown(s.SubsegmentToggleKey))
                 LeaderboardHud.Instance.CycleMode();

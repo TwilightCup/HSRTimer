@@ -146,7 +146,7 @@ font_size = 18  # 字号
 
 ## 显示 / 隐藏
 
-通过设置面板(默认键 `Home`)切换整个计时器的显示,或在 `settings.ini` 设 `show_hud = false`。
+可通过 **切换计时器HUD键**(默认 `PageUp`,`settings.ini` 中的 `hud_toggle_key`)、设置面板(默认键 `Home`)切换整个计时器的显示,或在 `settings.ini` 设 `show_hud = false`。
 
 ## 游戏加载/保存提示
 

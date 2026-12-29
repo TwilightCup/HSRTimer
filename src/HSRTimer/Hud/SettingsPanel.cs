@@ -455,6 +455,7 @@ namespace HSRTimer
             KeybindRow(loc, "SETTINGS_RESET_KEY", () => s.ResetKey, k => s.ResetKey = k);
             KeybindRow(loc, "SETTINGS_RETRY_KEY", () => s.RetryKey, k => s.RetryKey = k);
             KeybindRow(loc, "SETTINGS_MENU_KEY", () => s.MenuKey, k => s.MenuKey = k);
+            KeybindRow(loc, "SETTINGS_HUD_TOGGLE_KEY", () => s.HudToggleKey, k => s.HudToggleKey = k);
             KeybindRow(loc, "SETTINGS_SUBSEGMENT_TOGGLE_KEY", () => s.SubsegmentToggleKey, k => s.SubsegmentToggleKey = k);
         }
 
@@ -1067,6 +1068,7 @@ namespace HSRTimer
             if (key == "SETTINGS_RESET_KEY") s.ResetKey = pressed;
             else if (key == "SETTINGS_RETRY_KEY") s.RetryKey = pressed;
             else if (key == "SETTINGS_MENU_KEY") s.MenuKey = pressed;
+            else if (key == "SETTINGS_HUD_TOGGLE_KEY") s.HudToggleKey = pressed;
             else if (key == "SETTINGS_SUBSEGMENT_TOGGLE_KEY") s.SubsegmentToggleKey = pressed;
         }
 

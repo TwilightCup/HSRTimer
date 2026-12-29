@@ -467,7 +467,8 @@ exceptions are logged and treated as false):
   rules, subsegment ticking, or marker ticking).
 - `TimerCore.Update()` skips pause accumulation, real-time accumulation, cheat
   checks, and gameplay keybinds (`ResetKey`, `RetryKey`, `SubsegmentToggleKey`),
-  while still allowing `MenuKey` to toggle the settings panel.
+  while still allowing `MenuKey` to toggle the settings panel and `HudToggleKey`
+  to toggle timer HUD visibility.
 - Timing-boundary Harmony patches (`Game.AfterLoad`, `Game.EnterPassZone`,
   `Game.Fall`) become no-ops.
 - Live overlays (`LeaderboardHud`, `MarkerOverlay`, and the marker edit-mode
