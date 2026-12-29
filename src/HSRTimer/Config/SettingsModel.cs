@@ -12,14 +12,15 @@ namespace HSRTimer
     {
         // ── Timing toggles ──
         // Pause time is always counted and menu/lobby time is never counted;
-        // those are no longer user settings.
-        //
-        // R1.4.2 timing standard (default off): when off, the segment ends at
-        // the Game.Fall pass detection (the legacy boundary, which can be off
-        // by one or two ticks from the plcc Timer). When on, the segment ends
-        // when the game leaves PlayingLevel (Game.BeginLoadLevel /
-        // Game.AfterUnload), matching the plcc Timer.
-        public bool UsePlccTimingStandard = false;
+        // those are no longer user settings. The segment always ends at the
+        // Game.Fall pass detection (R1.4.2) — there is no alternative standard.
+        // R1.12: force frame timing (default off). When on, all HUD times render
+        // as 60-frames-per-second frame counts (MM:SSfFF) and the wall-clock
+        // pause supplement is disabled so game time only follows physics frames.
+        // The option selects the time unit / pause behavior, so it is locked for
+        // the whole run in progress (SettingsLocks + TimerCore.IsRunInProgress).
+        public bool ForceFrameTiming = false;
+
         public bool AutoReset = true;             // R1.7.2 (default on)
         public bool RestartClearsForgivable = false; // R5.4.3 — pause-menu Restart clears forgivable flags (default off); the one-key retry always clears them (R5.4.2, fixed)
         public float RetryMinDwell = 0.5f;        // R6 minimum empty-scene dwell (seconds)
@@ -63,10 +64,17 @@ namespace HSRTimer
         // tags.ini (see EnabledTagsModel). Only the language choice lives here.
         public string CurrentLang = "en";
 
-        // ── Keybinds (R1.7.1 reset, R6.1 retry, settings panel) ──
+        // When false, the HUD tags line, {category}, and marker category headers
+        // display canonical tag IDs. When true, they display 2-letter tag
+        // abbreviations (such as CP, NC, JL, VO, GL, NE, CO). Persisted
+        // category keys and tags.ini always keep full canonical IDs.
+        public bool UseShortTagNames = false;
+
+        // ── Keybinds (R1.7.1 reset, R6.1 retry, settings panel, R2.5.1 HUD toggle) ──
         public KeyCode ResetKey = KeyCode.Backspace;
         public KeyCode RetryKey = KeyCode.R;
         public KeyCode MenuKey = KeyCode.Home;
+        public KeyCode HudToggleKey = KeyCode.PageUp;
 
         // ── Subsegment (R8) ─────────────────────────────────────────────
         public bool SubsegmentEnable = true;
@@ -142,7 +150,7 @@ namespace HSRTimer
                 switch (key)
                 {
                     case "auto_reset": AutoReset = ParseBool(value, AutoReset); break;
-                    case "use_plcc_timing_standard": UsePlccTimingStandard = ParseBool(value, UsePlccTimingStandard); break;
+                    case "force_frame_timing": ForceFrameTiming = ParseBool(value, ForceFrameTiming); break;
                     case "restart_clears_forgivable": RestartClearsForgivable = ParseBool(value, RestartClearsForgivable); break;
                     case "retry_min_dwell": RetryMinDwell = ParseFloat(value, RetryMinDwell); break;
                     case "retry_level_override_enabled": RetryLevelOverrideEnable = ParseBool(value, RetryLevelOverrideEnable); break;
@@ -161,9 +169,11 @@ namespace HSRTimer
                     case "only_record_first_wake_up_time": OnlyRecordFirstWakeUpTime = ParseBool(value, OnlyRecordFirstWakeUpTime); break;
                     case "center_loading_saving": CenterLoadingSaving = ParseBool(value, CenterLoadingSaving); break;
                     case "language": CurrentLang = value; break;
+                    case "use_short_tag_names": UseShortTagNames = ParseBool(value, UseShortTagNames); break;
                     case "reset_key": ResetKey = ParseKeyCode(value, ResetKey); break;
                     case "retry_key": RetryKey = ParseKeyCode(value, RetryKey); break;
                     case "menu_key": MenuKey = ParseKeyCode(value, MenuKey); break;
+                    case "hud_toggle_key": HudToggleKey = ParseKeyCode(value, HudToggleKey); break;
                     default:
                         Plugin.Logger.LogWarning($"HSRTimer: settings.ini: unknown key '{key}', ignored.");
                         break;
@@ -265,7 +275,7 @@ namespace HSRTimer
             var kv = new Dictionary<string, string>
             {
                 ["auto_reset"] = AutoReset ? "true" : "false",
-                ["use_plcc_timing_standard"] = UsePlccTimingStandard ? "true" : "false",
+                ["force_frame_timing"] = ForceFrameTiming ? "true" : "false",
                 ["restart_clears_forgivable"] = RestartClearsForgivable ? "true" : "false",
                 ["retry_min_dwell"] = RetryMinDwell.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
                 ["retry_level_override_enabled"] = RetryLevelOverrideEnable ? "true" : "false",
@@ -274,9 +284,11 @@ namespace HSRTimer
                 ["only_record_first_wake_up_time"] = OnlyRecordFirstWakeUpTime ? "true" : "false",
                 ["center_loading_saving"] = CenterLoadingSaving ? "true" : "false",
                 ["language"] = CurrentLang,
+                ["use_short_tag_names"] = UseShortTagNames ? "true" : "false",
                 ["reset_key"] = ResetKey.ToString(),
                 ["retry_key"] = RetryKey.ToString(),
                 ["menu_key"] = MenuKey.ToString(),
+                ["hud_toggle_key"] = HudToggleKey.ToString(),
             };
             var sub = new Dictionary<string, string>
             {

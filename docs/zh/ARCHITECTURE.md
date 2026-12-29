@@ -19,9 +19,9 @@ HSRTimer 所需的几乎所有信号都是游戏类的**公共字段或属性**:
 
 由于计时 / 分段 / 重置 / 检查点 / 有效性的规则都定义在这些字段的*转换*上,单个轮询循环(`TimerCore.FixedUpdate`)通过比较当前帧与缓存上一帧即可算出一切 —— 既廉价,又对游戏更新中重命名或内联私有方法具有鲁棒性。
 
-**Harmony 仅用于没有字段能直接暴露事件的地方**:两个旁白 hook(`NarrativeBlock.Play` 与 `SubtitleManager.PlayNarrative`,见 [VOICELINE.md](VOICELINE.md))、暂停菜单重启 hook(`PauseMenu.RestartClick`,触发 `restart_clears_forgivable` 选项)、禁跳跳跃键抑制 hook(`HumanControls.HandleInput`,R3.5.3),以及计时边界 hook(`Game.AfterLoad` 记录起点 tick;终点 tick 在 plcc 计时标准下由 `Game.BeginLoadLevel` / `Game.AfterUnload` 记录、在默认的既有模式下由 `Game.Fall` 记录;`Game.EnterPassZone` / `Game.Fall` 锁存完成标志 —— R1.11/TB-3)。最后一个是有意为之的例外:虽然存在可轮询的字段(`HumanControls.jump`),但强制执行是对游戏**同一物理帧内写入并消费**的链路(`NetPlayer.PreFixedUpdate` → `Human.FixedUpdate`)的*写入*;从插件自身的 `FixedUpdate` 写该字段会陷入未定义的脚本执行顺序竞态。轮询覆盖的是*观察*——抑制一个游戏同帧消费的输入,必须挂钩进链路内部。
+**Harmony 仅用于没有字段能直接暴露事件的地方**:两个旁白 hook(`NarrativeBlock.Play` 与 `SubtitleManager.PlayNarrative`,见 [VOICELINE.md](VOICELINE.md))、暂停菜单重启 hook(`PauseMenu.RestartClick`,触发 `restart_clears_forgivable` 选项)、禁跳跳跃键抑制 hook(`HumanControls.HandleInput`,R3.5.3),以及计时边界 hook(`Game.AfterLoad` 记录起点 tick;`Game.Fall` 记录终点 tick;`Game.EnterPassZone` / `Game.Fall` 锁存完成标志 —— R1.11/TB-3)。最后一个是有意为之的例外:虽然存在可轮询的字段(`HumanControls.jump`),但强制执行是对游戏**同一物理帧内写入并消费**的链路(`NetPlayer.PreFixedUpdate` → `Human.FixedUpdate`)的*写入*;从插件自身的 `FixedUpdate` 写该字段会陷入未定义的脚本执行顺序竞态。轮询覆盖的是*观察*——抑制一个游戏同帧消费的输入,必须挂钩进链路内部。
 
-计时边界 hook 则是另一类同源例外:分段的**起点**由 `Game.AfterLoad`(协程 / `Update` 阶段)把 `Game.state` 置为 `PlayingLevel`,其后缀精确记录 `SegmentStartTicks`;**终点**的取点取决于 `use_plcc_timing_standard` 开关(默认关闭,见 R1.4.2):关闭时由 `Game.Fall` 在检测到通关的瞬间锁存 `PendingEndTicks`(含通过帧本身);开启(plcc 计时标准)时由 `Game.BeginLoadLevel`(同步置 `LoadingLevel`)与 `Game.AfterUnload`(置 `Inactive`)在游戏离开 `PlayingLevel` 的权威时刻锁存,与 plcc Timer 同口径,且不依赖轮询的观测时机或脚本执行顺序。所有转换 / 分段 / 重置判定仍由轮询循环负责 —— 见[纯 tick 时钟与精确边界](#纯-tick-时钟与精确边界r111)。
+计时边界 hook 则是另一类同源例外:分段的**起点**由 `Game.AfterLoad`(协程 / `Update` 阶段)把 `Game.state` 置为 `PlayingLevel`,其后缀精确记录 `SegmentStartTicks`;**终点**由 `Game.Fall` 在检测到通关的瞬间锁存 `PendingEndTicks`(含通过帧本身)—— 这是唯一权威的分段结束标准(R1.4.2),且不依赖轮询的观测时机或脚本执行顺序。所有转换 / 分段 / 重置判定仍由轮询循环负责 —— 见[纯 tick 时钟与精确边界](#纯-tick-时钟与精确边界r111)。
 
 ## 模块布局
 
@@ -51,7 +51,7 @@ Patches/
   NarrativeBlockPatches.cs    NarrativeBlock.Play 后缀
   SubtitleManagerPatches.cs   SubtitleManager.PlayNarrative 后缀
   PauseMenuPatches.cs         PauseMenu.RestartClick / LoadClick 后缀
-  TimingBoundaryPatches.cs    精确分段起止 tick + 完成标志锁存(Game.AfterLoad / BeginLoadLevel / AfterUnload / EnterPassZone / Fall,R1.11)
+  TimingBoundaryPatches.cs    精确分段起止 tick + 完成标志锁存(Game.AfterLoad / EnterPassZone / Fall,R1.11)
   HumanControlsPatches.cs     HumanControls.HandleInput 后缀(禁跳强制)
 Hud/
   TimerHud.cs             IMGUI 面板(R2)
@@ -65,6 +65,7 @@ Hud/
 Config/
   ConfigService.cs        门面
   PersistenceService.cs   容错 INI 读写
+  SettingsLocks.cs        可复用的"满足条件时锁定某设置"注册表(R1.12.3)
   SettingsModel.cs, EnabledTagsModel.cs, LayoutModel.cs
 Subsegment/
   SubsegmentModels.cs     采样/元数据/参考项/检测平面数据类型
@@ -98,37 +99,36 @@ LcIntegration.cs          可选的 LevelCollections 软集成
 
 `Update`(每渲染帧)负责:作弊码检查、**暂停补回**(因 `timeScale=0` 会使 `FixedUpdate` 停止,故在 `Paused` 期间 `PauseAccum += unscaledDeltaTime`),以及按键处理。
 
-暂停期间始终计时,菜单 / 大厅期间始终不计时。关卡加载屏(`LoadingLevel`)与客户端等待主机间隙(`ClientWaitServerLoad`)**始终不计入**。
+暂停期间始终计时,菜单 / 大厅期间始终不计时。关卡加载屏(`LoadingLevel`)与客户端等待主机间隙(`ClientWaitServerLoad`)**始终不计入**。唯一例外是**强制帧计时**(R1.12):开启后完全跳过暂停补回,游戏时间只随物理帧前进,暂停期间冻结。
 
 ### 纯 tick 时钟与精确边界(R1.11)
 
 引擎的游戏时钟是**整数物理帧 tick 计数器**,而非 `double` 秒累加器:
 
 - `RunState.PlayableTicks`(`ulong`)统计可游玩 `FixedUpdate` 帧数。所有分段快照(`SegmentStartTicks`、`LastSegmentTicks`、`TotalAtLastSegmentTicks`、`LastRunTicks`、`WakeUpTicks`)都是整数 tick。唯一例外是"上关RT"快照(`RunState.RealTimeAtLastSegment`):它定格的是墙钟 `RunState.RealTime`(本身就是秒),而非 tick。分段时间即纯整数差 `PlayableTicks - SegmentStartTicks`。
-- `RunState.PauseAccum`(`double`)是唯一非 tick 分量:暂停会停止 `FixedUpdate`,因此它按墙钟 `unscaledDeltaTime` 累计(R1.8.3)。
-- `Core/GameClock.cs` 是**唯一**读取 `Time.fixedDeltaTime` 的地方。它以一次乘法完成 tick→秒换算(`Seconds(ticks, pauseAccum)`),因此同一 tick 数永远得到同一秒值(无逐帧浮点累积漂移)。所有显示与持久化(HUD 行、`t_ms`、PB 比较)都经它换算;引擎每 tick 还会回填 `RunState.GameTimeSeconds` 缓存供只读消费方使用。
+- `RunState.PauseAccum`(`double`)是唯一非 tick 分量:暂停会停止 `FixedUpdate`,因此它按墙钟 `unscaledDeltaTime` 累计(R1.8.3)。开启**强制帧计时**(R1.12)时,`TimerCore.Update` 会完全跳过该补时,于是 `PauseAccum` 恒为 `0`,游戏时间只随物理帧前进(暂停期间冻结)。
+- `Core/GameClock.cs` 是**唯一**读取 `Time.fixedDeltaTime` 的地方。它以一次乘法完成 tick→秒换算(`Seconds(ticks, pauseAccum)`),因此同一 tick 数永远得到同一秒值(无逐帧浮点累积漂移)。所有显示与持久化(HUD 行、`t_ms`、PB 比较)都经它换算;引擎每 tick 还会回填 `RunState.GameTimeSeconds` 缓存供只读消费方使用。帧计时显示模式所用的帧域换算也归它所有(`FramesPerSecond = 60`、`ToFrames`、`MsToFrames`):游戏固定步进为 60 Hz,故一 tick = 一帧,帧计时的持久化值写作 `ToMs(ticks / 60) == frames × 1000 / 60`。
+
+**设置锁定(R1.12.3)。** `Config/SettingsLocks.cs` 是一个很小且无依赖的注册表:`SettingsModel` 字段名 → 锁定谓词 + 本地化键。`Plugin.Awake` 用共享的 `TimerCore.IsRunInProgress` 窗口(`RunState.RealTimeActive`)登记"强制帧计时"。两个通用消费方在完全不知道具体选项的情况下执行它:`SettingsPanel.LockedToggle` 在谓词为真时把已登记的开关画成禁用并显示提示,`ConsoleCommands.CmdSet` 拒绝已登记字段的 `hsr set`(`hsr locks` 列出注册表)。因此以后新增"整局运行中不可切换"的选项只需一次 `SettingsLocks.Register` 加一处 `LockedToggle` 调用,无需再写针对单个选项的守卫;谓词抛异常时按未锁定处理。
 
 **为什么需要边界 hook。** 分段的两个边界都是轮询只能晚一帧观察到的 `Game.state` 翻转,因此 `Patches/TimingBoundaryPatches.cs` 在权威赋值处精确记录 tick:
 
 - **起点** —— `Game.AfterLoad` 置 `state = PlayingLevel`;其后缀锁存 `SegmentStartTicks`。
-- **终点** —— 取点取决于 `use_plcc_timing_standard` 开关(默认关闭,R1.4.2):
-  - **既有模式(默认)** —— `Game.Fall` 在检测到通关的瞬间锁存 `PendingEndTicks`,含通过帧本身(4cb5672 之前的行为;与 plcc Timer 相差卸载延迟,可能差一两个 tick)。
-  - **plcc 计时标准(开启)** —— `Game.BeginLoadLevel`(`LoadLevel` 协程在首个 `yield` 前置 `state = LoadingLevel`)与 `Game.AfterUnload`(置 `state = Inactive`)在游戏离开 `PlayingLevel` 的那一刻锁存 `PendingEndTicks`,即 plcc Timer 使用的同一事件。由于 `Game.AfterUnload` 可能在 `Game.Fall` 内同步执行(Workshop/EditorPick 路径),当本插件的 `FixedUpdate` 尚未处理当前物理帧时,锁存会显式把该帧计入。
+- **终点** —— `Game.Fall`(通关检测)在通过帧本身锁存 `PendingEndTicks`。这是唯一权威的分段结束标准(R1.4.2/R1.11.3)。
 
-plcc 标准下 `Game.EnterPassZone` / `Game.Fall` hook 仅锁存 `LevelPassed` 完成标志(因为 `Game.Fall` 可能在被轮询读到之前就为 Workshop/EditorPick 清掉 `passedLevel`;既有模式下 `Game.Fall` 还会额外锁存终点 tick)。hook 只记录 tick 与置标志 —— 所有转换 / 分段 / 重置 / 有效性判定仍走单一轮询循环。
+`Game.EnterPassZone` / `Game.Fall` 还会锁存 `LevelPassed` 完成标志(因为 `Game.Fall` 可能在被轮询读到之前就为 Workshop/EditorPick 清掉 `passedLevel`;`Game.Fall` 另外还会锁存终点 tick)。hook 只记录 tick 与置标志 —— 所有转换 / 分段 / 重置 / 有效性判定仍走单一轮询循环。
 
-**`pass` 边界行在两种模式下都会记录。** `RecordLevelPass` 总是在 `Game.Fall` 的 tick 处输出一行 `pass` 边界;plcc 标准下这行在"完成标志已锁存"的提前返回**之前**输出,因此它纯属观测、绝不决定终点。于是 plcc 标准下 `hsr clock history` 会依次出现 `pass`(`Game.Fall` 检测)→ `leave`(游戏离开 `PlayingLevel`)→ `end`,而 `pass` → `leave` 的 tick 差正是 plcc 口径相对既有边界多出的那一个渲染帧延迟(`Game.PassLevel` 会先 `yield return null` 等一帧,才 `StartNextLevel` → `Game.BeginLoadLevel` 置 `state = LoadingLevel`;实测值见 [TESTS.md](TESTS.md))。若完成标志已被 `Game.EnterPassZone` 锁存,这行观测就是唯一会输出的 `pass` 行。
+**`pass` 边界行。** `RecordLevelPass` 在 `Game.Fall` 的 tick 处输出一行 `pass` 边界,携带锁存的终点 tick —— 于是 `hsr clock history` 依次出现 `pass`(`Game.Fall` 检测)→ `end`。`zone` 行标记 `Game.EnterPassZone` 锁存完成标志(通常在 `Game.Fall` 之前发生)。
 
 | 边界 | Hook | 记录值 |
 |---|---|---|
 | 分段起点(R1.2.2) | `Game.AfterLoad` 后缀 | `SegmentStartTicks`(由 `StartSegment` 消费) |
-| 分段终点(R1.4.1),既有模式(默认) | `Game.Fall` 后缀 | `PendingEndTicks` —— 通过帧的精确 tick,含通过帧本身 |
-| 分段终点(R1.4.1),plcc 标准 | `Game.BeginLoadLevel` / `Game.AfterUnload` 后缀 | `PendingEndTicks` —— "游戏离开 `PlayingLevel`",plcc Timer 的口径 |
-| 通关标志 + `pass` tick(R1.4.2) | `Game.EnterPassZone` 后缀 / `Game.Fall` 前缀+后缀 | `LevelPassed` 锁存,以及 `Game.Fall` tick 处的诊断性 `pass` 边界行(plcc 标准下仅完成标志;该行只作观测,不是终点) |
+| 分段终点(R1.4.1) | `Game.Fall` 后缀 | `PendingEndTicks` —— 通过帧的精确 tick,含通过帧本身 |
+| 通关标志 + `pass` tick(R1.4.2) | `Game.EnterPassZone` 后缀 / `Game.Fall` 前缀+后缀 | `LevelPassed` 锁存,以及 `Game.Fall` tick 处携带终点 tick 的诊断性 `pass` 边界行 |
 
 ### 现实时间计时器(R1.10)
 
-与 tick 游戏时钟分开,`RunState.RealTime` 是墙钟计时器:它在整个运行的第一个可玩分段开始时启动,只要 `RunState.RealTimeActive` 为真,就在 `TimerCore.Update` 中用 `Time.unscaledDeltaTime` 累计。由于它不受 `PlayingLevel` 门槛限制,因此能穿过 `LoadingLevel` 加载屏与暂停继续前进。它在 `TimerCore.EndSegment` 记录整局完成(R1.6)的同一时刻停表并定格;当本局退出到菜单/大厅(重试除外)时也会停止,避免在空闲界面里暗中累计。整局重置与一键重试会把它与活动游戏计时器一并清零。HUD 行显示在用户放置它的列中(默认在 `[column.2]` 的“游戏总时间”下方),但无论是否显示,时钟都保持后台活跃。
+与 tick 游戏时钟分开,`RunState.RealTime` 是墙钟计时器:它在整个运行的第一个可玩分段开始时启动,只要 `RunState.RealTimeActive` 为真,就在 `TimerCore.Update` 中用 `Time.unscaledDeltaTime` 累计。由于它不受 `PlayingLevel` 门槛限制,因此能穿过 `LoadingLevel` 加载屏与暂停继续前进。它在 `TimerCore.EndSegment` 记录整局完成(R1.6)的同一时刻停表并定格;当本局退出到菜单/大厅(重试除外)时也会停止,避免在空闲界面里暗中累计。整局重置与一键重试会把它与活动游戏计时器一并清零。HUD 行显示在用户放置它的列中(默认在 `[column.2]` 的“游戏总时间”下方),但无论是否显示,时钟都保持后台活跃。现实时间刻意排除在帧计时显示之外(R2.6.4):`RealTime`、`PrevRt` 与 `{realtime}` 始终使用经典 `MM:SS.mmm` 格式,只有游戏时间行切换为帧格式。
 
 **上关RT(`RunState.RealTimeAtLastSegment`)** 是 `TotalAtLastSegment` 的现实时间对应物:`RunState.EndSegment` 仅在分段 `completed` 时,把当前的 `RealTime` 值定格进 `RealTimeAtLastSegment`,于是 HUD 行显示上一关结束时整局累计的现实时间(R1.10.7)。它与 `TotalAtLastSegmentTicks` 走相同的清零路径(自动重置、从菜单开始新局、手动重置),重试保留。默认显示在第二列 `RealTime` 正下方的行。
 

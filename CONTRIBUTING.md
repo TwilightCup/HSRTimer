@@ -142,11 +142,11 @@ written **for plugin users, in English**. Include only user-visible changes —
 no internal refactors, build details, or implementation notes.
 
 On `dev`, the current entry is the top `## 0.0.0` placeholder with
-`Release Date`, `Highlights`, `Details`, and `Contributors` sections. If your PR
+`Release Date`, `Highlights`, `Details`, and `External Contributions` sections. If your PR
 changes something a player can observe, add one bullet describing it under that entry's **`Details`** section.
 
 Don't edit, reword, or reorder already-released version entries, and don't fill
-in `Highlights` and `Contributors` — that is done by a maintainer while preparing a release. If
+in `Highlights` and `External Contributions` — that is done by a maintainer while preparing a release. If
 your change isn't user-visible, it needs no changelog entry.
 
 ## 5. Documentation

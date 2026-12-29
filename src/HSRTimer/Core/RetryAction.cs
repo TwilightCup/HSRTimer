@@ -234,6 +234,7 @@ namespace HSRTimer
                 {
                     SubsegmentManager.Instance?.OnRetryStart();
                     MarkersManager.Instance?.OnRetryStart();
+                    TimerCore.NotifyRetryStarted();
                     notifyKey = "NOTIFY_COLLECTION_RESTARTED";
                     return true;
                 }
@@ -258,6 +259,7 @@ namespace HSRTimer
             state.RealTimeActive = false;
             SubsegmentManager.Instance?.OnRetryStart();
             MarkersManager.Instance?.OnRetryStart();
+            TimerCore.NotifyRetryStarted();
 
             // R6.5: if the user specified a retry target, re-launch exactly that
             // level (BuiltIn/EditorPick by English name, Workshop by numeric id)

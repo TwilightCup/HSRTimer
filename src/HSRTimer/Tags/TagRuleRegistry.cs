@@ -19,6 +19,22 @@ namespace HSRTimer
     }
 
     /// <summary>
+    /// Canonical 2-letter short names for built-in rule tags and labels.
+    /// Used for compact display only; storage and category keys always use
+    /// the full ids in <see cref="TagIds"/> / <see cref="TagLabels"/>.
+    /// </summary>
+    public static class TagShortNames
+    {
+        public const string Checkpoint = "CP";
+        public const string NoCheckpoint = "NC";
+        public const string Jumpless = "JL";
+        public const string Voiceline = "VO";
+        public const string Glitchless = "GL";
+        public const string NoEC = "NE";
+        public const string Coop = "CO";
+    }
+
+    /// <summary>
     /// Registry of all known tag rules (R3.7). The built-in rules are registered
     /// at boot; third-party plugins call <see cref="Register"/> to add custom
     /// rules. Users toggle rules on/off in the settings panel by their string

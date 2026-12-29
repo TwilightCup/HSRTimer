@@ -13,7 +13,7 @@
 ```ini
 [settings]
 auto_reset = true
-use_plcc_timing_standard = false
+force_frame_timing = false
 restart_clears_forgivable = false
 retry_min_dwell = 0.5
 retry_level_override_enabled = false
@@ -21,16 +21,18 @@ retry_level_override =
 show_hud = true
 only_record_first_wake_up_time = false
 center_loading_saving = false
+use_short_tag_names = false
 language = en
 reset_key = Backspace
 retry_key = R
 menu_key = Home
+hud_toggle_key = PageUp
 ```
 
 | 键 | 取值 | 默认 | 说明 |
 |----|------|------|------|
 | `auto_reset` | true/false | true | R1.7.2 —— 退出到菜单 / 大厅时清零实时计时器与上一段快照,并保留上一局总时间 |
-| `use_plcc_timing_standard` | true/false | false | R1.4.2 —— 决定分段终点取哪个权威事件。默认关闭保留既有边界(分段在 `Game.Fall` 通关检测时结束);开启切换到 plcc 计时器标准(分段在游戏离开 `PlayingLevel` 时结束)。在设置面板 **常规 → 计时** 部分最上方切换。R1.4.2a:整局运行期间锁定(`RunState.RealTimeActive`,含关卡加载与暂停)—— 面板选项禁用,`hsr set use_plcc_timing_standard` 被拒绝,直到本局结束(通关、返回菜单/大厅或重置) |
+| `force_frame_timing` | true/false | false | R1.12 —— 把所有**游戏时间**值显示为整数物理帧计数(`MM:SSfFF`、`H:MM:SSfFF`、起身时间 `SSfFF`、差值 `±MM:SSfFF`,见 [HUD.md](HUD.md)),并禁用暂停墙钟补时,使游戏时间仅随物理帧前进、暂停期间冻结。**现实时间与上关RT不受影响**:它们继续按墙钟累计并保持毫秒格式 `MM:SS.mmm`。subsegment / marker 的持久化时间仍为毫秒(R1.12.4)。整局运行中锁定:面板开关禁用并显示提示,`hsr set force_frame_timing` 被拒绝,直到本局结束(通关、返回菜单 / 大厅或重置)。开关位于 **常规 → 计时** 顶部。 |
 | `restart_clears_forgivable` | true/false | false | R5.4.3 —— 在关卡内**暂停菜单**点击"重新开始"时清除可原谅的有效性标记(计时器继续计时,不重置)。一键重试则无条件清除(固定行为);整局重置会清除全部标记。 |
 | `retry_min_dwell` | 秒(≥0) | 0.5 | R6 重试时在空场景强制停留的最短时间,从按下重试键开始计。若关卡重载快于该值,则在空场景内等待到该时间后再重载;`0` 表示不强制停留。 |
 | `retry_level_override_enabled` | true/false | false | R6.5 —— 使用固定的重试关卡,而不是当前关卡 / 从菜单进入的战役起点关。关闭时保持现有的一键重试行为。 |
@@ -38,12 +40,14 @@ menu_key = Home
 | `show_hud` | true/false | true | R2.5.1 |
 | `only_record_first_wake_up_time` | true/false | false | R2.5.5 —— 恢复原来的起身时间机制:只记录本关开始后的第一次起身,后续重生、加载存档点或重新开始关卡不重置。设置面板(**界面 → 计时器HUD**)中始终显示 |
 | `center_loading_saving` | true/false | false | 将游戏自带的右上角"加载/保存"进度提示移动到画面顶部居中(位于界面页顶部) |
+| `use_short_tag_names` | true/false | false | 控制 HSRTimer 的 HUD 标签行、`{category}` 模板变量与 `MarkersPanel` 类别标题显示完整规范标签 ID(`false`,如 `Checkpoint, Voiceline`)还是 2 字母缩写(`true`,如 `CP, VO`)。HUD 标签行 / `{category}` 不再显示本地化标签名。存储键(`tags.ini`、`pb/records.json`、`subsegment/pb/`、`markers/`)始终保留完整规范标签 ID。 |
 | `language` | BCP-47 代码 | en | 对应一个 `lang/<code>.txt` |
 | `reset_key` | KeyCode | Backspace | 重置成绩键 |
 | `retry_key` | KeyCode | R | 重试关卡键 |
 | `menu_key` | KeyCode | Home | 打开/关闭设置面板键 |
+| `hud_toggle_key` | KeyCode | PageUp | R2.5.1 —— 切换计时器 HUD 显示(`show_hud`) |
 
-> **暂停 / 菜单行为为固定行为**:暂停期间始终计时,菜单 / 大厅期间始终不计时。不存在 `count_in_pause` 或 `count_in_menu` 设置。
+> **暂停 / 菜单行为为固定行为**:暂停期间始终计时,菜单 / 大厅期间始终不计时。不存在 `count_in_pause` 或 `count_in_menu` 设置。唯一例外是 `force_frame_timing`(R1.12):开启后暂停时间完全不计入(游戏时间只随物理帧前进,暂停期间冻结)。
 
 > **作弊 / 变速 / 漂移检测(R5.1)始终开启,阈值为硬编码,刻意不可配置** —— `settings.ini` 中没有 `drift_tolerance` 或任何其他反作弊选项。
 
@@ -62,6 +66,7 @@ enabled = Checkpoint, Jumpless
 
 - `enabled` —— 逗号分隔的标签 id。内置 id:`Checkpoint`、`NoCheckpoint`、`Jumpless`、`Voiceline`、`Glitchless`、`NoEC`。第三方插件的自定义标签用其自身的 id(见 [EXTENDING.md](EXTENDING.md))。留空即为纯任意%(仅受通用有效性约束)。
 - 自动的 `Co-op` 标签(R3.10)由引擎在运行时管理,**永远不会写入** `tags.ini`,因此无法在此处启用;它在多人会话期间自动开启(见 [CATEGORIES.md](CATEGORIES.md))。
+- 内置 2 字母缩写(`TagShortNames`,在 `use_short_tag_names = true` 时用于显示):`Checkpoint`(`CP`)、`NoCheckpoint`(`NC`)、`Jumpless`(`JL`)、`Voiceline`(`VO`)、`Glitchless`(`GL`)、`NoEC`(`NE`)、`Co-op`(`CO`)。无标签时的回退值仍为 `Any`。`tags.ini` 始终保存完整规范标签 ID,不会写入缩写。
 
 见 [CATEGORIES.md](CATEGORIES.md)。
 

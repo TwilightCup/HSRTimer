@@ -406,20 +406,14 @@ namespace HSRTimer
         private void DrawGeneral(ConfigService cfg, SettingsModel s, LocalizationService loc)
         {
             Section(loc.Get("PANEL_TIMING"));
-            // Top of the timing section: the timing standard picker. Default
-            // off keeps the legacy boundary (segment ends at the Game.Fall pass
-            // detection); on switches to the plcc Timer standard (segment ends
-            // when the game leaves PlayingLevel). The option decides which event
-            // ends a segment, so it is disabled for the whole run in progress.
-            // No description label is drawn for the option; only the locked
-            // state gets an explanatory line.
-            bool timingStandardLocked = TimerCore.IsTimingStandardLocked;
-            bool timingStandardPrevEnabled = GUI.enabled;
-            GUI.enabled = timingStandardPrevEnabled && !timingStandardLocked;
-            s.UsePlccTimingStandard = Toggle(loc.Get("SETTINGS_USE_PLCC_TIMING_STANDARD"), s.UsePlccTimingStandard);
-            GUI.enabled = timingStandardPrevEnabled;
-            if (timingStandardLocked)
-                GUILayout.Label(loc.Get("SETTINGS_USE_PLCC_TIMING_STANDARD_LOCKED"), _small);
+            // Top of the timing section: the time-unit / pause-behavior option
+            // (R1.12). It is registered as a locked setting (SettingsLocks,
+            // R1.12.3), so the generic LockedToggle disables it and shows the
+            // registry's hint for the whole run in progress.
+            s.ForceFrameTiming = LockedToggle(
+                nameof(SettingsModel.ForceFrameTiming),
+                "SETTINGS_FORCE_FRAME_TIMING",
+                s.ForceFrameTiming, loc);
             s.AutoReset = Toggle(loc.Get("SETTINGS_AUTO_RESET"), s.AutoReset);
             s.RestartClearsForgivable = Toggle(loc.Get("SETTINGS_RESTART_CLEARS_FORGIVABLE"), s.RestartClearsForgivable);
             // Free-form input (clamped ≥0 on apply); the slider's 5s cap was
@@ -461,6 +455,7 @@ namespace HSRTimer
             KeybindRow(loc, "SETTINGS_RESET_KEY", () => s.ResetKey, k => s.ResetKey = k);
             KeybindRow(loc, "SETTINGS_RETRY_KEY", () => s.RetryKey, k => s.RetryKey = k);
             KeybindRow(loc, "SETTINGS_MENU_KEY", () => s.MenuKey, k => s.MenuKey = k);
+            KeybindRow(loc, "SETTINGS_HUD_TOGGLE_KEY", () => s.HudToggleKey, k => s.HudToggleKey = k);
             KeybindRow(loc, "SETTINGS_SUBSEGMENT_TOGGLE_KEY", () => s.SubsegmentToggleKey, k => s.SubsegmentToggleKey = k);
         }
 
@@ -792,6 +787,8 @@ namespace HSRTimer
         // ── Page: Category (tag multi-select — no presets) ──
         private void DrawCategory(ConfigService cfg, LocalizationService loc)
         {
+            Section(loc.Get("PANEL_TAG_DISPLAY"));
+            cfg.Settings.UseShortTagNames = Toggle(loc.Get("SETTINGS_USE_SHORT_TAG_NAMES"), cfg.Settings.UseShortTagNames);
             Section(loc.Get("PANEL_TAGS"));
             DrawTagMultiSelect(cfg, loc);
         }
@@ -952,6 +949,31 @@ namespace HSRTimer
             return GUILayout.Toggle(value, label, _toggle);
         }
 
+        /// <summary>
+        /// A toggle for a setting registered with <see cref="SettingsLocks"/>
+        /// (R1.12.3): while the registry's predicate holds, the toggle is drawn
+        /// disabled and the entry's localized hint is shown under it. Settings
+        /// that are not registered behave exactly like <see cref="Toggle"/>.
+        /// This is the single panel-side implementation for every locked
+        /// option, so a future locked setting only needs a
+        /// <c>SettingsLocks.Register</c> call and a <c>LockedToggle</c> call
+        /// site.
+        /// </summary>
+        private bool LockedToggle(string fieldName, string labelKey, bool value, LocalizationService loc)
+        {
+            if (!SettingsLocks.TryGet(fieldName, out var entry))
+                return Toggle(loc.Get(labelKey), value);
+
+            bool locked = SettingsLocks.IsLocked(fieldName);
+            bool prevEnabled = GUI.enabled;
+            GUI.enabled = prevEnabled && !locked;
+            bool next = Toggle(loc.Get(labelKey), value);
+            GUI.enabled = prevEnabled;
+            if (locked)
+                GUILayout.Label(loc.Get(entry.HintKey), _small);
+            return next;
+        }
+
         private float SliderRow(string label, float value, float min, float max)
         {
             GUILayout.Label(label + ": " + value.ToString("0.##"), _value);
@@ -1048,6 +1070,7 @@ namespace HSRTimer
             if (key == "SETTINGS_RESET_KEY") s.ResetKey = pressed;
             else if (key == "SETTINGS_RETRY_KEY") s.RetryKey = pressed;
             else if (key == "SETTINGS_MENU_KEY") s.MenuKey = pressed;
+            else if (key == "SETTINGS_HUD_TOGGLE_KEY") s.HudToggleKey = pressed;
             else if (key == "SETTINGS_SUBSEGMENT_TOGGLE_KEY") s.SubsegmentToggleKey = pressed;
         }
 
@@ -1068,7 +1091,11 @@ namespace HSRTimer
                 bool on = tags.HasTag(rule.Id);
                 string display = string.IsNullOrEmpty(rule.DisplayNameKey)
                     ? rule.Id : loc.Get(rule.DisplayNameKey);
-                bool next = GUILayout.Toggle(on, display + "  [" + rule.Id + "]", _toggle);
+                string shortName = TagDisplay.ShortName(rule.Id);
+                string suffix = !string.IsNullOrEmpty(shortName) && !string.Equals(shortName, rule.Id, System.StringComparison.Ordinal)
+                    ? "  [" + rule.Id + " / " + shortName + "]"
+                    : "  [" + rule.Id + "]";
+                bool next = GUILayout.Toggle(on, display + suffix, _toggle);
                 if (next != on)
                 {
                     if (next) tags.Enable(rule.Id);

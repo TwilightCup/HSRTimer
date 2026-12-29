@@ -95,24 +95,30 @@ namespace HSRTimer
             EnsureFont(size);
             ApplyFontToStyles(size);
 
+            HudDisplayOverride.TryGetSnapshot(out HudDisplaySnapshot overrideSnap, out _);
+
             // Global show/hide toggle.
             if (!cfg.Settings.ShowHud)
             {
                 // R10.4.2: the marker-edit-mode hint is independent of show_hud.
                 // With the timer HUD hidden there is no block to anchor to, so
                 // the hint (and its XYZ axis indicator) is drawn at the
-                // bottom-left of the screen instead.
-                float x = 12f;
-                float y = Screen.height - MarkerEditModeBlockHeight(cfg) - 12f;
-                y += DrawMarkerEditModeLine(cfg, cfg.Localization, x, y);
-                y += DrawMarkerAxisIndicator(cfg, x, y);
-                DrawCustomTexts(cfg);
+                // bottom-left of the screen instead. Skip it while suppressed or
+                // driven by a HUD display override.
+                if (overrideSnap == null && !TimerCore.IsSuppressed)
+                {
+                    float x = 12f;
+                    float y = Screen.height - MarkerEditModeBlockHeight(cfg) - 12f;
+                    y += DrawMarkerEditModeLine(cfg, cfg.Localization, x, y);
+                    DrawMarkerAxisIndicator(cfg, x, y);
+                }
+                DrawCustomTexts(cfg, overrideSnap);
                 return;
             }
 
-            DrawMainBlock(cfg);
+            DrawMainBlock(cfg, overrideSnap);
 
-            DrawCustomTexts(cfg);
+            DrawCustomTexts(cfg, overrideSnap);
         }
 
         /// <summary>
@@ -121,10 +127,14 @@ namespace HSRTimer
         /// stack of rows drawn at its own x; an empty column (or one whose rows
         /// are all hidden) is skipped and takes no space.
         /// </summary>
-        private void DrawMainBlock(ConfigService cfg)
+        private void DrawMainBlock(ConfigService cfg, HudDisplaySnapshot overrideSnap)
         {
-            var state = TimerCore.State;
-            if (state == null) return;
+            RunState state = null;
+            if (overrideSnap == null)
+            {
+                state = TimerCore.State;
+                if (state == null) return;
+            }
 
             var layout = cfg.Layout;
             var loc = cfg.Localization;
@@ -135,8 +145,10 @@ namespace HSRTimer
             // LastRun hides once a *new* run starts timing — but not during the
             // epilogue (the Credits level the game loads after the campaign
             // finishes), which belongs to the run that just ended.
-            bool showLastRun = state.LastRunTicks.HasValue
-                && (state.InEpilogueSegment || (!state.InSegment && state.PlayableTicks == 0UL));
+            bool showLastRun = overrideSnap != null
+                ? overrideSnap.LastRunSeconds.HasValue
+                : state.LastRunTicks.HasValue
+                    && (state.InEpilogueSegment || (!state.InSegment && state.PlayableTicks == 0UL));
 
             // Each configured column, left-to-right by index. Every row type is
             // a regular column row now (including LastRun and WakeUpTime); the
@@ -163,7 +175,10 @@ namespace HSRTimer
                     if (row == RowType.LastRun && !showLastRun)
                         continue;
                     string label, value;
-                    GetRow(row, cfg, state, loc, out label, out value);
+                    if (overrideSnap != null)
+                        GetOverrideRow(row, overrideSnap, loc, out label, out value);
+                    else
+                        GetRow(row, cfg, state, loc, out label, out value);
                     string line = label.Length > 0 ? (label + ":  " + value) : value;
                     DrawGradientLine(line, layout.ColorA, layout.ColorB, colX, colY, _rowStyle);
                     var size = _rowStyle.CalcSize(new GUIContent(line));
@@ -181,16 +196,32 @@ namespace HSRTimer
             // Extras sit below the tallest column, starting at the left edge.
             float ey = bottomY;
 
-            // Timing-standard indicator (R1.4.2): one line directly under the
-            // time rows while the plcc timing standard is enabled, so the active
-            // timing mode is visible on the HUD.
-            ey += DrawPlccModeLine(cfg, loc, layout, x, ey);
-
             // Current rule tags: one line right under the timer rows listing the
-            // enabled tags (localized). Skipped when none are enabled. Rendered
-            // before the tag extras and the invalid banner; the marker-edit-mode
-            // block is drawn last, at the very bottom of the HUD.
-            ey += DrawTagsLine(cfg, loc, layout, x, ey);
+            // enabled tags as canonical tag IDs or short abbreviations
+            // (controlled by SettingsModel.UseShortTagNames). Skipped when none
+            // are enabled. Rendered before the tag extras and the invalid
+            // banner; the marker-edit-mode block is drawn last, at the very
+            // bottom of the HUD.
+            ey += DrawTagsLine(cfg, loc, layout, x, ey, overrideSnap);
+
+            if (overrideSnap != null)
+            {
+                // In override mode only render the snapshot's invalid reasons;
+                // never leak live TimerCore.State.Flags or edit-mode hints.
+                if (overrideSnap.InvalidReasons != null && overrideSnap.InvalidReasons.Length > 0)
+                {
+                    string reasons = FormatOverrideInvalidReasons(overrideSnap.InvalidReasons, loc);
+                    if (reasons.Length > 0)
+                    {
+                        string banner = loc.Get("INVALID_RUN") + ": " + reasons;
+                        var content = new GUIContent(banner);
+                        _bannerStyle.normal.textColor = Color.red;
+                        DrawGradientLine(banner, Color.red, new Color(1f, 0.4f, 0.4f, 1f), x, ey, _bannerStyle);
+                        ey += _bannerStyle.CalcSize(content).y + 2f;
+                    }
+                }
+                return;
+            }
 
             // Voiceline / checkpoint extras (R3.3.3, R3.6.3) for the active category.
             ey += DrawTagExtras(cfg, state, loc, x, ey);
@@ -225,35 +256,72 @@ namespace HSRTimer
 
             // R10.4.2: the marker-edit-mode hint is the last line of the timer
             // HUD, and the edit-mode XYZ axis indicator sits directly beneath it.
-            ey += DrawMarkerEditModeLine(cfg, loc, x, ey);
-            ey += DrawMarkerAxisIndicator(cfg, x, ey);
+            if (!TimerCore.IsSuppressed)
+            {
+                ey += DrawMarkerEditModeLine(cfg, loc, x, ey);
+                ey += DrawMarkerAxisIndicator(cfg, x, ey);
+            }
         }
 
-        /// <summary>One line listing the currently enabled rule tags (localized), directly
-        /// under the timer rows. Returns the vertical space consumed (0 when no tags
-        /// are enabled, so the line is omitted entirely).</summary>
-        private float DrawTagsLine(ConfigService cfg, LocalizationService loc, LayoutModel layout, float x, float y)
+        /// <summary>One line listing the currently enabled rule tags as canonical
+        /// tag IDs or short abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>), directly under the timer
+        /// rows. Returns the vertical space consumed (0 when no tags are enabled,
+        /// so the line is omitted entirely).</summary>
+        private float DrawTagsLine(ConfigService cfg, LocalizationService loc, LayoutModel layout, float x, float y,
+                                   HudDisplaySnapshot overrideSnap)
         {
-            if (cfg == null || cfg.EnabledTags == null || cfg.EnabledTags.Tags.Count == 0)
-                return 0f;
-            string line = loc.Get("HUD_TAGS_LABEL") + ":  " + TemplateVars.CategoryName(cfg);
+            string categoryText;
+            if (overrideSnap != null && overrideSnap.EnabledTags != null)
+            {
+                bool hasTag = false;
+                for (int i = 0; i < overrideSnap.EnabledTags.Length; i++)
+                {
+                    string raw = overrideSnap.EnabledTags[i];
+                    if (raw != null && raw.Trim().Length > 0)
+                    {
+                        hasTag = true;
+                        break;
+                    }
+                }
+                if (!hasTag)
+                    return 0f;
+                categoryText = TemplateVars.CategoryName(cfg, overrideSnap.EnabledTags);
+            }
+            else
+            {
+                if (cfg == null || cfg.EnabledTags == null || cfg.EnabledTags.Tags.Count == 0)
+                    return 0f;
+                categoryText = TemplateVars.CategoryName(cfg);
+            }
+
+            string line = loc.Get("HUD_TAGS_LABEL") + ":  " + categoryText;
             DrawGradientLine(line, layout.ColorA, layout.ColorB, x, y, _rowStyle);
             return _rowStyle.CalcSize(new GUIContent(line)).y + 2f;
         }
 
-        /// <summary>
-        /// One line directly under the time rows shown only while the plcc timing
-        /// standard is enabled ("Use plcc timing standard", R1.4.2), so the HUD
-        /// reflects the active timing mode. Returns the vertical space consumed
-        /// (0 when the option is off, so the line is omitted entirely).
-        /// </summary>
-        private float DrawPlccModeLine(ConfigService cfg, LocalizationService loc, LayoutModel layout, float x, float y)
+        private static string FormatOverrideInvalidReasons(string[] reasons, LocalizationService loc)
         {
-            if (cfg.Settings == null || !cfg.Settings.UsePlccTimingStandard)
-                return 0f;
-            string line = loc.Get("HUD_PLCC_TIMING_MODE");
-            DrawGradientLine(line, layout.ColorA, layout.ColorB, x, y, _rowStyle);
-            return _rowStyle.CalcSize(new GUIContent(line)).y + 2f;
+            var sb = new StringBuilder();
+            for (int i = 0; i < reasons.Length; i++)
+            {
+                string raw = reasons[i];
+                if (raw == null)
+                    continue;
+                string trimmed = raw.Trim();
+                if (trimmed.Length == 0)
+                    continue;
+                string text;
+                if (System.Enum.TryParse(trimmed, true, out InvalidReason parsed)
+                    && System.Enum.IsDefined(typeof(InvalidReason), parsed))
+                    text = loc.Get(InvalidReasons.LocalKey(parsed));
+                else
+                    text = trimmed;
+                if (sb.Length > 0)
+                    sb.Append(", ");
+                sb.Append(text);
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -411,11 +479,16 @@ namespace HSRTimer
                     break;
                 case RowType.RealTime:
                     label = loc.Get("TIMER_REAL_TIME");
-                    value = TimeFormatter.Format(state.RealTime);
+                    // Real Time is a wall-clock clock, not a frame clock: it keeps
+                    // its wall-clock accumulation and its millisecond display even
+                    // under "Force frame timing" (R1.12.4).
+                    value = TimeFormatter.Format(state.RealTime, frames: false);
                     break;
                 case RowType.PrevRt:
                     label = loc.Get("TIMER_PREV_RT");
-                    value = TimeFormatter.Format(GameClock.RealTimeAtLastSegmentSeconds(state));
+                    // Prev RT is an already-frozen Real Time value, so it keeps
+                    // the Real Time millisecond format too (R1.12.4).
+                    value = TimeFormatter.Format(GameClock.RealTimeAtLastSegmentSeconds(state), frames: false);
                     break;
                 case RowType.CurrentSegment:
                     label = loc.Get("TIMER_SEGMENT_TIME");
@@ -440,6 +513,54 @@ namespace HSRTimer
                 case RowType.WakeUpTime:
                     label = loc.Get("TIMER_WAKE_UP_TIME");
                     value = TimeFormatter.FormatWakeUp(GameClock.WakeUpSeconds(state));
+                    break;
+                default:
+                    label = "";
+                    value = "";
+                    break;
+            }
+        }
+
+        private void GetOverrideRow(RowType row, HudDisplaySnapshot snap, LocalizationService loc,
+                                    out string label, out string value)
+        {
+            switch (row)
+            {
+                case RowType.GameTime:
+                    label = loc.Get("TIMER_GAME_TIME");
+                    value = TimeFormatter.Format(snap.GameTimeSeconds);
+                    break;
+                case RowType.RealTime:
+                    label = loc.Get("TIMER_REAL_TIME");
+                    value = TimeFormatter.Format(snap.RealTimeSeconds, frames: false);
+                    break;
+                case RowType.PrevRt:
+                    label = loc.Get("TIMER_PREV_RT");
+                    value = TimeFormatter.Format(snap.RealTimeAtLastSegmentSeconds, frames: false);
+                    break;
+                case RowType.CurrentSegment:
+                    label = loc.Get("TIMER_SEGMENT_TIME");
+                    value = TimeFormatter.Format(snap.SegmentSeconds);
+                    break;
+                case RowType.TotalAtLastSegment:
+                    label = loc.Get("TIMER_LAST_TOTAL");
+                    value = TimeFormatter.Format(snap.TotalAtLastSegmentSeconds);
+                    break;
+                case RowType.LastSegment:
+                    label = loc.Get("TIMER_LAST_SEGMENT");
+                    value = TimeFormatter.Format(snap.LastSegmentSeconds);
+                    break;
+                case RowType.LastRun:
+                    label = loc.Get("TIMER_LAST_RUN");
+                    value = TimeFormatter.Format(snap.LastRunSeconds);
+                    break;
+                case RowType.CurrentState:
+                    label = loc.Get("TIMER_CURRENT_STATE");
+                    value = loc.Get(StateKey(snap.CurrentState));
+                    break;
+                case RowType.WakeUpTime:
+                    label = loc.Get("TIMER_WAKE_UP_TIME");
+                    value = TimeFormatter.FormatWakeUp(snap.WakeUpSeconds);
                     break;
                 default:
                     label = "";
@@ -521,15 +642,17 @@ namespace HSRTimer
             }
         }
 
-        private void DrawCustomTexts(ConfigService cfg)
+        private void DrawCustomTexts(ConfigService cfg, HudDisplaySnapshot overrideSnap)
         {
             if (cfg == null || cfg.Layout.CustomTexts.Count == 0) return;
-            var state = TimerCore.State;
+            RunState state = overrideSnap == null ? TimerCore.State : null;
             double gt = state != null ? state.GameTimeSeconds : 0d;
             double rt = state != null ? state.RealTime : 0d;
             foreach (var ct in cfg.Layout.CustomTexts)
             {
-                string resolved = TemplateVars.Resolve(ct.Text, gt, rt);
+                string resolved = overrideSnap != null
+                    ? TemplateVars.Resolve(ct.Text, overrideSnap.GameTimeSeconds, overrideSnap.RealTimeSeconds, overrideSnap.EnabledTags)
+                    : TemplateVars.Resolve(ct.Text, gt, rt);
                 // Each custom text carries its own font size (R2.4.1); the shared
                 // dynamic font is scaled per draw, so the size is applied here
                 // rather than in ApplyFontToStyles.

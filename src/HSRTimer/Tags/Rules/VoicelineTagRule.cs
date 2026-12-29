@@ -6,9 +6,10 @@ namespace HSRTimer
     /// On level exit, raises an invalid reason if any block was missed or the
     /// special Easter voiceline was skipped.
     /// </summary>
-    public sealed class VoicelineTagRule : ITagRule
+    public sealed class VoicelineTagRule : IShortNamedTagRule
     {
         public string Id => TagIds.Voiceline;
+        public string ShortName => TagShortNames.Voiceline;
         public string DisplayNameKey => "TAG_VOICELINE";
 
         private VoicelineTracker _tracker;

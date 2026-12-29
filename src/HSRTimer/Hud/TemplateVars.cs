@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
@@ -9,11 +10,14 @@ namespace HSRTimer
     /// {time}, {version}, {collection}, {category}, {gametime}, {realtime}.
     /// Unknown tokens are left intact. Date/time use the current culture;
     /// collection/category come from the live config and (for collection) the
-    /// optional LC integration.
+    /// optional LC integration unless an override tag list is supplied.
     /// </summary>
     public static class TemplateVars
     {
         public static string Resolve(string text, double gameTime, double realTime = 0d)
+            => Resolve(text, gameTime, (double?)realTime, null);
+
+        public static string Resolve(string text, double gameTime, double? realTime, IList<string> enabledTagsOverride)
         {
             if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0)
                 return text;
@@ -34,13 +38,13 @@ namespace HSRTimer
                     continue;
                 }
                 string token = text.Substring(i + 1, close - i - 1);
-                sb.Append(ResolveToken(token, gameTime, realTime));
+                sb.Append(ResolveToken(token, gameTime, realTime, enabledTagsOverride));
                 i = close;
             }
             return sb.ToString();
         }
 
-        private static string ResolveToken(string token, double gameTime, double realTime)
+        private static string ResolveToken(string token, double gameTime, double? realTime, IList<string> enabledTagsOverride)
         {
             var cfg = ConfigService.Instance;
             switch (token)
@@ -54,11 +58,15 @@ namespace HSRTimer
                 case "gametime":
                     return TimeFormatter.Format(gameTime);
                 case "realtime":
-                    return TimeFormatter.Format(realTime);
+                    // Real Time stays wall-clock and millisecond-formatted even
+                    // under "Force frame timing" (R1.12.4).
+                    return TimeFormatter.Format(realTime, frames: false);
                 case "collection":
                     return CollectionName(cfg);
                 case "category":
-                    return CategoryName(cfg);
+                    return enabledTagsOverride != null
+                        ? CategoryName(cfg, enabledTagsOverride)
+                        : CategoryName(cfg);
                 default:
                     return "{" + token + "}";
             }
@@ -74,30 +82,24 @@ namespace HSRTimer
 
         /// <summary>
         /// There are no category presets; {category} renders the enabled tags
-        /// (localized), or a fallback when none are enabled. Public so the HUD
-        /// can reuse it for its "current rule tags" line. Rule tags resolve
-        /// their display name through their registered <see cref="ITagRule"/>;
-        /// label tags (see <see cref="TagLabels"/>, R3.10) resolve it through
-        /// their own display-name key.
+        /// as full canonical tag IDs or 2-letter abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>), or a fallback when
+        /// none are enabled. Public so the HUD can reuse it for its "current
+        /// rule tags" line.
         /// </summary>
         public static string CategoryName(ConfigService cfg)
+            => CategoryName(cfg, cfg != null && cfg.EnabledTags != null ? cfg.EnabledTags.Tags : null);
+
+        /// <summary>
+        /// Format an explicit list of tag IDs as full canonical tag IDs or
+        /// 2-letter abbreviations (controlled by
+        /// <see cref="SettingsModel.UseShortTagNames"/>) joined by <c>", "</c>,
+        /// or the localized no-tags fallback when null or empty.
+        /// </summary>
+        public static string CategoryName(ConfigService cfg, IList<string> tagIds)
         {
-            if (cfg == null || cfg.EnabledTags == null || cfg.EnabledTags.Tags.Count == 0)
-                return cfg != null ? cfg.Localization.Get("TEMPLATE_NO_TAGS") : "(no tags)";
-            var sb = new StringBuilder();
-            foreach (var tagId in cfg.EnabledTags.Tags)
-            {
-                var rule = TagRuleRegistry.Instance != null ? TagRuleRegistry.Instance.Find(tagId) : null;
-                string displayKey = rule != null
-                    ? rule.DisplayNameKey
-                    : TagLabels.DisplayNameKey(tagId);
-                string label = !string.IsNullOrEmpty(displayKey)
-                    ? cfg.Localization.Get(displayKey)
-                    : tagId;
-                if (sb.Length > 0) sb.Append(", ");
-                sb.Append(label);
-            }
-            return sb.ToString();
+            string noTags = cfg != null ? cfg.Localization.Get("TEMPLATE_NO_TAGS") : "(no tags)";
+            return TagDisplay.FormatTags(tagIds, cfg, ", ", noTags);
         }
     }
 }

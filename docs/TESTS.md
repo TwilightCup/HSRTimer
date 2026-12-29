@@ -39,10 +39,11 @@ persist to the normal `settings.ini` / `tags.ini` / `layout.ini` files.
 | `hsr` | Print the full command summary |
 | `hsr help [topic]` | Print help for one topic |
 | `hsr status` | Dump live timer/config/HUD/subsegment/marker/LC state |
-| `hsr clock [status\|history [n]\|clear]` | Inspect the pure-tick game clock and segment boundaries (R1.11) |
+| `hsr clock [status\|history [n]\|clear\|format <seconds>]` | Inspect the pure-tick game clock, segment boundaries, and the classic/frame format of one duration (R1.11, R2.6) |
 | `hsr keys` | List every settable settings/layout key |
+| `hsr locks` | List the registered setting locks with their live state (R1.12.3) |
 | `hsr get <key>` / `hsr get all` | Read one config value, or all values |
-| `hsr set <key> <value>` | Set and save a config value |
+| `hsr set <key> <value>` | Set and save a config value (a locked setting is refused) |
 | `hsr reload` | Re-read all config + language files from disk |
 | `hsr save` | Save current in-memory config |
 | `hsr reset` | Full-run reset (same as the reset key) |
@@ -52,7 +53,7 @@ persist to the normal `settings.ini` / `tags.ini` / `layout.ini` files.
 | `hsr panel [open\|close\|toggle\|status]` | Control the settings panel |
 | `hsr leaderboard [cycle\|show\|hide\|mode <Subsegment\|Markers>\|status]` | Control the leaderboard HUD |
 | `hsr layout [status\|row ...\|column ...\|text ...\|get <key>\|set <key> <value>]` | Inspect/edit the HUD layout (columns use 1-based row positions) |
-| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id>\|disable <id>\|set <id> <on\|off>]` | Toggle enabled tag rules; inspect/force the auto Co-op label |
+| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id\|short>\|disable <id\|short>\|set <id\|short> <on\|off>]` | Toggle enabled tag rules (by full ID or short abbreviation); inspect/force the auto Co-op label |
 | `hsr lang [list\|set <code>\|reload\|current]` | Manage localization |
 | `hsr preset [list\|current\|create <name>\|apply [name]\|save\|delete <name>]` | Manage presets (R11) |
 | `hsr sub [status\|entries\|clear\|clientmode <status\|on\|off\|auto>]` | Inspect/clear the subsegment module; inspect/force the co-op client gate |
@@ -68,11 +69,11 @@ persist to the normal `settings.ini` / `tags.ini` / `layout.ini` files.
 The command uses snake_case versions of the public fields in `SettingsModel`
 and `LayoutModel`. Common examples:
 
-- `auto_reset`, `use_plcc_timing_standard`, `restart_clears_forgivable`, `retry_min_dwell`
+- `auto_reset`, `force_frame_timing`, `restart_clears_forgivable`, `retry_min_dwell`
 - `retry_level_override_enabled`, `retry_level_override`
-- `show_hud`
+- `show_hud`, `use_short_tag_names`
 - `only_record_first_wake_up_time`, `center_loading_saving`, `language`
-- `reset_key`, `retry_key`, `menu_key`
+- `reset_key`, `retry_key`, `menu_key`, `hud_toggle_key`
 - `subsegment_enable`, `subsegment_pb_path`, `subsegment_load_path`,
   `subsegment_toggle_key`, `subsegment_multi_project`,
   `subsegment_debug_logging`
@@ -137,63 +138,53 @@ latched, the level's pass trigger could not be entered (collider/tag/layout).
 (`playableTicks`, `segmentStartTicks`, `pendingEndTicks`, …). `hsr clock
 history` lists each segment start/end tick. Both boundaries are latched by
 authoritative hooks, so they do not depend on the polling loop's cadence or on
-Unity script execution order: `load` is the `Game.AfterLoad` start tick. Which
-hook provides the **end** tick depends on the `use_plcc_timing_standard`
-setting (default off):
-- **Off (default, legacy)** — the `pass` line (the `Game.Fall` pass detection)
-  carries the latched end tick, including the pass frame itself.
-- **On (plcc timing standard)** — a `leave` line (`Game.BeginLoadLevel` /
-  `Game.AfterUnload`) carries the end tick — the moment the game leaves
-  `PlayingLevel`, the same criterion the plcc Timer uses.
+Unity script execution order: `load` is the `Game.AfterLoad` start tick and
+`pass` (the `Game.Fall` pass detection) carries the latched end tick, including
+the pass frame itself — the sole authoritative segment end (R1.4.2).
 
 `hsr clock clear` resets the history before a measurement run. Each history
 `end` line carries `src=hook` when a latched end tick was used and `step=`, the
 global physics step on which the poll consumed it; the segment value therefore
 stays independent of poll timing.
 
-The `pass` line is written in **both** modes: it is the `Game.Fall` pass
-detection tick (with `processed=` telling whether the engine's `FixedUpdate` had
-already run for that physics step). In plcc mode it is emitted before the
-already-latched early return, so it never decides the end tick — but because it
-is a pure observation of the `Game.Fall` frame, `hsr clock history` under the
-plcc standard shows `pass` (the pass detection) → `leave` (the game left
-`PlayingLevel`) → `end`, and `leave tick − pass tick` is exactly the extra
-render-frame delay the plcc criterion adds. A `zone` line marks
-`Game.EnterPassZone` (which normally latches `LevelPassed` *before* `Game.Fall`
-runs, so in plcc mode the observation `pass` line, not the completion-latch one,
-is the line that fires). In the legacy mode `pass` *is* the end tick; under the
-plcc standard `leave` is.
+The `pass` line is the `Game.Fall` pass detection tick carrying the latched end
+tick; it *is* the end tick. A `zone` line marks `Game.EnterPassZone`, which
+normally latches `LevelPassed` *before* `Game.Fall` runs.
 
 The start side works the same way: `load` is the `Game.AfterLoad` hook frame
 (the authoritative segment start) and the following `start` line is the polling
 loop consuming that latch. A `start tick` equal to `load tick` with a larger
 `step=` proves the start boundary no longer depends on when the poll noticed it.
 
-**Timing standard toggle.** The setting lives in the settings panel under
-**General → Timing** ("Use plcc timing standard", the first row of the Timing
-section) and in `settings.ini` as `use_plcc_timing_standard`. Toggle it with the
-console and confirm `hsr status` reports the active mode:
-`hsr set use_plcc_timing_standard true` / `false`, then
-`hsr status` → `plccTiming=True|False`. The change applies immediately (the
-engine re-reads it every tick); no reset or retry is needed. With the setting
-off, repeated passes end on the `pass` tick; with it on they end on the `leave`
-tick — in both modes `hsr clock history` must record identical `dur=` for
-identical repeated runs (R1.11.8). While the setting is on, the timer HUD shows
-a `plcc timing mode` line (Chinese: `plcc计时模式`) directly under the time
-rows; it disappears again when the setting is turned off (R2.6.1).
+**Frame timing (R1.12/R2.6).** `force_frame_timing` switches the displayed
+**game-time** rows to a 60-frames-per-second frame count and disables the pause
+wall-clock supplement. Real Time / Prev RT are deliberately excluded.
 
-**Locked for the whole run (R1.4.2a).** A run in progress pins the standard, so
-the option cannot be switched anywhere inside it — including between levels and
-while paused: while `hsr status` shows `realTimeActive=True` the settings
-panel's toggle is greyed out and its note reads "Locked while a run is in
-progress…", and `hsr set use_plcc_timing_standard` prints `Cannot change
-use_plcc_timing_standard while a run is in progress. Reset the run or leave the
-level first.` without changing the value (verify with
-`hsr get use_plcc_timing_standard`). The lock spans the run's first playable
-segment through all cross-level loading and pauses; it clears when the run
-completes, when the player returns to the menu/lobby
-(`realTimeActive=False`), or after `hsr reset`. The lock is a guard only — the
-engine still re-reads the setting every tick.
+```text
+hsr set force_frame_timing true     # allowed at the menu / after a run ends
+hsr get force_frame_timing          # true
+hsr status                          # frameTiming=on frameTimingLocked=off
+hsr locks                           # ForceFrameTiming locked=on/off + reason
+hsr clock                           # frameTiming=on framesPerSecond=60; playableTicks
+hsr clock format 59.999             # carry:  normal=00:59.999   frames=01:00f00
+hsr clock format 3661.5             # hour:   normal=1:01:01.500 frames=1:01:01f30
+hsr clock format 75.5               # wake-up frames=75f30 (no minutes/hours)
+hsr set force_frame_timing false    # refused while a run is in progress
+```
+
+- The game-time HUD rows show `MM:SSfFF` (`H:MM:SSfFF` at/over one hour); the
+  frame count equals the run's `playableTicks` for a frame-timed run.
+- `RealTime`, `PrevRt` and `{realtime}` keep their wall-clock value and their
+  `MM:SS.mmm` display (R2.6.4).
+- Wake Up Time shows `SSfFF` with no minute/hour breakdown.
+- Pausing freezes the game-time rows (no tick advances) while Real Time keeps
+  advancing; resuming continues from the frozen tick.
+- Mid-run, both `hsr set force_frame_timing` and the panel toggle are locked with
+  the same hint until the run completes, returns to the menu/lobby, or is reset.
+- Subsegment/marker PB files keep millisecond values (`t_ms` / `total_ms`
+  unchanged); the recorded ms matches the frame count at 60 Hz
+  (`round(frames × 1000 / 60)`), and the leaderboard renders those values as
+  `±MM:SSfFF`.
 
 ### 2. Validity flags (R5)
 
@@ -218,17 +209,28 @@ as `Ec xN` / `Ssg xN` etc.
 ```text
 hsr tag list
 hsr tag enable Checkpoint
-hsr tag enable Jumpless
+hsr tag enable vo                  # accepts short abbreviation (case-insensitive)
+hsr tag set cp on
 hsr tag set NoEC on
 hsr tag disable Jumpless
 hsr tag set NoCheckpoint off
-hsr status          # enabled tags are listed
+hsr get use_short_tag_names
+hsr set use_short_tag_names true   # HUD tags line + {category} show e.g. CP, VO
+hsr set use_short_tag_names false  # back to full IDs e.g. Checkpoint, Voiceline
+hsr status                         # tags: ... | mode=<short|full> display=<formatted>
 ```
 
-Tag changes persist to `tags.ini` immediately.
+Tag changes persist to `tags.ini` immediately (always as full canonical tag
+IDs). `hsr tag list` prints `mode: <short|full> | display: <formatted>` and
+shows each tag's short abbreviation alongside its ID (e.g.
+`Checkpoint(CP) [on]`, `Co-op(CO) [off]`). `hsr tag enable`, `disable`, and
+`set` accept either the full tag ID or its short abbreviation case-insensitively
+(exact/case-insensitive ID matches take priority over short-name matches).
+`hsr status` appends `| mode=<short|full> display=<formatted>` on the `tags:`
+line.
 
 **Auto label `Co-op` (R3.10).** `hsr tag list` shows label tags on their own
-`labels (auto):` line with their live state — `Co-op [on]` only while a
+`labels (auto):` line with their live state — `Co-op(CO) [on]` only while a
 multiplayer session is active (`server=` / `client=` in `hsr status`), `[off]`
 in single-player. The label cannot be toggled like a rule tag:
 
@@ -242,15 +244,16 @@ state):
 
 ```text
 hsr tag label status      # effective / net / override
-hsr tag label on          # force the label on (HUD tags line + {category} show "Co-op")
+hsr tag label on          # force the label on (HUD tags line + {category} show "Co-op" or "CO")
 hsr tag label off
 hsr tag label auto        # back to auto (on only while in multiplayer)
 ```
 
 Verify the real cycle: host or join a co-op game → `hsr tag list` shows
-`Co-op [on]` and the HUD "Tags" line / `{category}` template include
-"Co-op" (English UI) / "多人" (Chinese UI); leave the session → it turns `[off]` again. The label is never
-persisted: `hsr get all` (tags section) and `tags.ini` never contain `Co-op`.
+`Co-op(CO) [on]` and the HUD "Tags" line / `{category}` template include
+"Co-op" (`use_short_tag_names = false`) or "CO" (`use_short_tag_names = true`);
+leave the session → it turns `[off]` again. The label is never persisted:
+`hsr get all` (tags section) and `tags.ini` never contain `Co-op`.
 
 ### 4. HUD / layout (R2)
 
@@ -544,16 +547,21 @@ Notes:
 - [ ] `hsr status` shows plausible live values while in a level.
 - [ ] `hsr reset` zeroes timers and clears flags.
 - [ ] `hsr clock` shows integer ticks and `hsr clock history` records identical `dur=` for repeated identical runs (R1.11).
-- [ ] Timing standard toggle: with `use_plcc_timing_standard` off (default), `hsr clock history` shows the `pass` line carrying the end tick; after `hsr set use_plcc_timing_standard true` (`hsr status` shows `plccTiming=True`) it shows both a `pass` line (the `Game.Fall` frame, observation only) and a `leave` line carrying the end tick, with `leave tick − pass tick` ≈ 1 physics tick (the render-frame delay), and both modes record identical `dur=` for identical runs. With the setting on, the timer HUD shows the `plcc timing mode` line under the time rows; it hides again when the setting is off (R2.6.1).
-- [ ] Timing standard lock (R1.4.2a): while a run is in progress (`realTimeActive=True`, including between levels and paused) `hsr set use_plcc_timing_standard true|false` is refused with the locked message and `hsr get` is unchanged; after the run ends (`realTimeActive=False`, e.g. back at the main menu) or after `hsr reset` the same `hsr set` succeeds. In the settings panel the toggle is greyed out and its note reads "Locked while a run is in progress…" during a run, and interactive again outside one.
+- [ ] `hsr clock history` shows the `pass` line (the `Game.Fall` pass detection) carrying the end tick, with `zone` marking `Game.EnterPassZone` and `end` closing the segment; repeated identical runs record identical `dur=` (R1.11.8).
 - [ ] `hsr retry` reloads the current level (or the configured override).
+- [ ] `hsr clock format 59.999` prints `frames=01:00f00` (rounding carry) and `hsr clock format 3661.5` prints `frames=1:01:01f30` plus `normal=1:01:01.500` (hour branch keeps the millisecond field in the classic layout) (R2.6/R2.6.5).
+- [ ] `hsr set force_frame_timing true` at the menu flips the game-time HUD rows to `MM:SSfFF` / wake-up `SSfFF` while Real Time rows keep `MM:SS.mmm`, `hsr status` reports `frameTiming=on`, and `hsr locks` reports the lock state (R1.12).
+- [ ] While a run is in progress, `hsr set force_frame_timing` is refused and the panel toggle is disabled with the hint; after the run ends (or a reset) it succeeds (R1.12.3).
+- [ ] With frame timing on, pausing freezes the game-time rows while Real Time keeps advancing (R1.12.2).
+- [ ] A frame-timed `hsr pass` records millisecond subsegment/marker values equal to the frame count at 60 Hz, and the leaderboard shows frame-format diffs (R1.12.4/R2.6.3).
 - [ ] `hsr pass` completes the current level; `hsr status` shows the recorded segment, a frozen `prevRt` (the Real Time at that level's end) and (on the final level) `lastRun`, and no subsegment/marker PB file changed.
 - [ ] `hsr pass real` teleports the player into the pass zone and the game's own trigger flow completes the level (with `LevelPassed` latched); PBs still not written.
 - [ ] `hsr hud off/on` hides/shows the timer HUD.
 - [ ] `hsr panel open/close` opens/closes the settings panel.
 - [ ] The About tab (first in the navigation) shows name/version/license and the repository button; `hsr about` matches it.
 - [ ] `hsr update check` reports up to date / shows a newer release / shows a one-line error (offline), and `hsr update apply` installs the DLL (R13).
-- [ ] `hsr tag enable/disable` changes the enabled tags and persists them.
+- [ ] `hsr tag enable/disable/set` accepts full IDs and short abbreviations (e.g. `vo`, `cp`) and persists canonical IDs.
+- [ ] `hsr set use_short_tag_names true|false` switches `hsr tag list` / `hsr status` (`mode=` / `display=`) and HUD tags line / `{category}` between short abbreviations and full canonical IDs.
 - [ ] `hsr set language zh-Hans` switches UI language.
 - [ ] `hsr layout row list/add/remove/clear` changes the HUD rows (per 1-based position), including adding `PrevRt`, `LastRun` and `WakeUpTime`.
 - [ ] `hsr layout column new/remove` appends/deletes columns, and `hsr set show_real_time` / `show_wake_up_time` are no longer accepted (the rows are column positions now).

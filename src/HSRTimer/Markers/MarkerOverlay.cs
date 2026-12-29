@@ -167,6 +167,8 @@ namespace HSRTimer
         /// <summary>Whether the overlay should draw at all (R10.6: edit mode + playing).</summary>
         private bool ShouldDraw()
         {
+            if (TimerCore.IsSuppressed)
+                return false;
             var cfg = ConfigService.Instance;
             if (cfg == null || cfg.Settings == null)
                 return false;

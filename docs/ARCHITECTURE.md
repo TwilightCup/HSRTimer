@@ -29,10 +29,9 @@ hooks (`NarrativeBlock.Play` and `SubtitleManager.PlayNarrative`, see
 [VOICELINE.md](VOICELINE.md)), the pause-menu restart hook
 (`PauseMenu.RestartClick`, which fires the `restart_clears_forgivable` option),
 the Jumpless jump-key suppression (`HumanControls.HandleInput`, R3.5.3), and
-the timing-boundary hooks (`Game.AfterLoad` for the start tick;
-`Game.BeginLoadLevel` / `Game.AfterUnload` for the end tick under the plcc
-timing standard; `Game.Fall` for the end tick in the legacy mode (the default);
-`Game.EnterPassZone` / `Game.Fall` to latch the completion flag — R1.11/TB-3).
+the timing-boundary hooks (`Game.AfterLoad` for the start tick; `Game.Fall`
+for the end tick; `Game.EnterPassZone` / `Game.Fall` to latch the completion
+flag — R1.11/TB-3).
 The last one is a deliberate exception: a pollable field *does* exist
 (`HumanControls.jump`), but enforcement is a *write* into a chain the game both
 writes and consumes within one physics frame (`NetPlayer.PreFixedUpdate` →
@@ -76,7 +75,7 @@ Patches/
   NarrativeBlockPatches.cs    postfix on NarrativeBlock.Play
   SubtitleManagerPatches.cs   postfix on SubtitleManager.PlayNarrative
   PauseMenuPatches.cs         postfix on PauseMenu.RestartClick / LoadClick
-  TimingBoundaryPatches.cs    precise segment start/end ticks + completion-flag latches (Game.AfterLoad / BeginLoadLevel / AfterUnload / EnterPassZone / Fall, R1.11)
+  TimingBoundaryPatches.cs    precise segment start/end ticks + completion-flag latches (Game.AfterLoad / EnterPassZone / Fall, R1.11)
   HumanControlsPatches.cs     postfix on HumanControls.HandleInput (Jumpless enforcement)
 Hud/
   TimerHud.cs             IMGUI panel (R2)
@@ -90,6 +89,7 @@ Hud/
 Config/
   ConfigService.cs        facade
   PersistenceService.cs   tolerant INI reader/writer
+  SettingsLocks.cs        reusable "setting locked while <predicate>" registry (R1.12.3)
   SettingsModel.cs, EnabledTagsModel.cs, LayoutModel.cs
 Subsegment/
   SubsegmentModels.cs      sample/meta/reference/plane data types
@@ -132,7 +132,10 @@ supplement** (`PauseAccum += unscaledDeltaTime` while `Paused`, since
 `timeScale=0` halts `FixedUpdate`), and keybinds.
 
 Pause time is always counted; menu/lobby time is never counted. `LoadingLevel`
-and the client-wait gap (`ClientWaitServerLoad`) **never** count either.
+and the client-wait gap (`ClientWaitServerLoad`) **never** count either. The one
+exception is **Force frame timing** (R1.12): while it is on the pause supplement
+is skipped entirely, so game time only follows physics frames and freezes while
+paused.
 
 ### Pure-tick clock and precise boundaries (R1.11)
 
@@ -149,13 +152,30 @@ The engine's game clock is an **integer physics-tick counter**, not a
   `PlayableTicks - SegmentStartTicks`.
 - `RunState.PauseAccum` (`double`) is the one non-tick component: pausing halts
   `FixedUpdate`, so it accumulates wall-clock `unscaledDeltaTime` (R1.8.3).
+  With **Force frame timing** on (R1.12) that supplement is skipped entirely in
+  `TimerCore.Update`, so `PauseAccum` stays `0` and game time only ever follows
+  physics frames (frozen while paused).
 - `Core/GameClock.cs` is the **only** place that reads `Time.fixedDeltaTime`.
   It converts a tick count to seconds with a single multiply
   (`Seconds(ticks, pauseAccum)`), so the same tick count always yields the same
   seconds value (no per-frame float accumulation drift). All display and
   persistence (HUD rows, `t_ms`, PB comparison) convert through it; the engine
   also writes the `RunState.GameTimeSeconds` cache each tick for cheap
-  read-only consumers.
+  read-only consumers. It also owns the frame-domain conversions used by the
+  frame display mode (`FramesPerSecond = 60`, `ToFrames`, `MsToFrames`): the
+  game's fixed step is 60 Hz, so one tick is one frame and a frame-derived
+  duration is written as `ToMs(ticks / 60) == frames × 1000 / 60`.
+
+**Locked settings (R1.12.3).** `Config/SettingsLocks.cs` is a small,
+dependency-free registry: a `SettingsModel` field name → lock predicate +
+localization key. `Plugin.Awake` registers "Force frame timing" with the shared
+`TimerCore.IsRunInProgress` window (`RunState.RealTimeActive`). Two generic
+consumers enforce it without knowing the option: `SettingsPanel.LockedToggle`
+draws a registered toggle disabled with the entry's hint while the predicate
+holds, and `ConsoleCommands.CmdSet` refuses `hsr set` for a registered field
+(`hsr locks` lists the registry). Adding a future "do not change mid-run" option
+therefore needs only a `SettingsLocks.Register` call plus a `LockedToggle` call
+site, not a new per-option guard; a throwing predicate is treated as unlocked.
 
 **Why the boundary hooks exist.** Both segment boundaries are `Game.state`
 flips that the polling loop can only observe a step late, so
@@ -164,46 +184,27 @@ assignment:
 
 - **Start** — `Game.AfterLoad` sets `state = PlayingLevel`; its postfix latches
   `SegmentStartTicks`.
-- **End** — which authoritative event provides the end tick depends on the
-  `use_plcc_timing_standard` setting (default off, R1.4.2):
-  - **Legacy (default)** — `Game.Fall` (the pass detection) latches
-    `PendingEndTicks` at the exact pass step, including the pass frame itself.
-    This is the pre-4cb5672 behavior; it can differ from the plcc Timer by the
-    unload delay (one or two ticks).
-  - **plcc timing standard (on)** — `Game.BeginLoadLevel` (whose `LoadLevel`
-    coroutine sets `state = LoadingLevel` before its first yield) and
-    `Game.AfterUnload` (sets `state = Inactive`) latch `PendingEndTicks` at the
-    moment the game leaves `PlayingLevel` — the same event the plcc Timer uses.
-    Because `Game.AfterUnload` can run synchronously inside `Game.Fall` (the
-    Workshop / EditorPick path), the latch also counts the current physics step
-    when this plugin's `FixedUpdate` has not processed it yet.
+- **End** — `Game.Fall` (the pass detection) latches `PendingEndTicks` at the
+  exact pass step, including the pass frame itself. This is the sole
+  authoritative segment end (R1.4.2/R1.11.3).
 
-Under the plcc standard the `Game.EnterPassZone` / `Game.Fall` hooks only latch
-the `LevelPassed` completion flag, because `Game.Fall` may clear `passedLevel`
-for Workshop/EditorPick before the poll can read it (in the legacy mode
-`Game.Fall` additionally latches the end tick). The hooks only record ticks and
-set flags — every transition, segment, reset, and validity decision still goes
-through the single polling loop.
+`Game.EnterPassZone` / `Game.Fall` also latch the `LevelPassed` completion
+flag, because `Game.Fall` may clear `passedLevel` for Workshop/EditorPick
+before the poll can read it (`Game.Fall` additionally latches the end tick).
+The hooks only record ticks and set flags — every transition, segment, reset,
+and validity decision still goes through the single polling loop.
 
-**The `pass` boundary line is logged in both modes.** `RecordLevelPass` always
-emits a `pass` boundary line at the `Game.Fall` tick; under the plcc standard
-that line is emitted *before* the already-latched early return, so it is pure
-observation and never decides the segment end. `hsr clock history` therefore
-shows `pass` (the `Game.Fall` detection) → `leave` (the game left
-`PlayingLevel`) → `end` under the plcc standard, and the `pass` → `leave` tick
-delta is exactly the render-frame delay the plcc Timer's criterion adds over the
-legacy boundary (`Game.PassLevel` yields one frame before `StartNextLevel` →
-`Game.BeginLoadLevel` sets `state = LoadingLevel`; see
-[TESTS.md](TESTS.md) for the measured values). If the completion flag was
-already latched by `Game.EnterPassZone`, this observation line is the only
-`pass` line that fires.
+**The `pass` boundary line.** `RecordLevelPass` emits a `pass` boundary line at
+the `Game.Fall` tick, which carries the latched end tick — `hsr clock history`
+therefore shows `pass` (the `Game.Fall` detection) → `end`. A `zone` line
+marks `Game.EnterPassZone` latching the completion flag (normally before
+`Game.Fall` runs).
 
 | Boundary | Hook | Recorded value |
 |---|---|---|
 | Segment start (R1.2.2) | `Game.AfterLoad` postfix | `SegmentStartTicks` (consumed by `StartSegment`) |
-| Segment end (R1.4.1), legacy (default) | `Game.Fall` postfix | `PendingEndTicks` — the pass step's exact tick, including the pass frame |
-| Segment end (R1.4.1), plcc standard | `Game.BeginLoadLevel` / `Game.AfterUnload` postfix | `PendingEndTicks` — "the game left `PlayingLevel`", the plcc Timer criterion |
-| Pass flag + `pass` tick (R1.4.2) | `Game.EnterPassZone` postfix / `Game.Fall` prefix+postfix | `LevelPassed` latch, and the diagnostic `pass` boundary line at the `Game.Fall` tick (completion flag only under the plcc standard; the line is observation, not the end) |
+| Segment end (R1.4.1) | `Game.Fall` postfix | `PendingEndTicks` — the pass step's exact tick, including the pass frame |
+| Pass flag + `pass` tick (R1.4.2) | `Game.EnterPassZone` postfix / `Game.Fall` prefix+postfix | `LevelPassed` latch, and the diagnostic `pass` boundary line at the `Game.Fall` tick carrying the end tick |
 
 ### Real Time clock (R1.10)
 
@@ -217,7 +218,9 @@ is recorded (R1.6), and also stopped when the run exits to a menu or lobby
 (unless a retry is in progress) so it does not silently count idle time. Full resets and one-key retries zero it along with the live
 game timers. The HUD shows the row wherever the user placed it in a column
 (default below Game Time in `[column.2]`); the clock remains active regardless
-of whether the row is displayed.
+of whether the row is displayed. Real Time is deliberately outside the frame
+display mode (R2.6.4): `RealTime`, `PrevRt` and `{realtime}` always render with
+the classic `MM:SS.mmm` formatter, while the game-time rows switch to frames.
 
 **Prev RT (`RunState.RealTimeAtLastSegment`)** is the real-time counterpart of
 `TotalAtLastSegment`: in `RunState.EndSegment` (only when the segment

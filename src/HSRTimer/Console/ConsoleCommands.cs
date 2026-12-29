@@ -102,6 +102,7 @@ namespace HSRTimer
                     case "status": CmdStatus(); break;
                     case "clock": CmdClock(rest); break;
                     case "keys": CmdKeys(); break;
+                    case "locks": CmdLocks(); break;
                     case "get": CmdGet(rest); break;
                     case "set": CmdSet(rest); break;
                     case "reload": CmdReload(); break;
@@ -117,6 +118,7 @@ namespace HSRTimer
                     case "lang": CmdLang(rest); break;
                     case "preset": CmdPreset(rest); break;
                     case "sub": CmdSub(rest); break;
+                    case "pb": CmdPb(rest); break;
                     case "marker": CmdMarker(rest); break;
                     case "flags": CmdFlags(rest); break;
                     case "lc": CmdLc(rest); break;
@@ -158,12 +160,18 @@ namespace HSRTimer
             var loc = cfg.Localization;
 
             var sb = new StringBuilder();
+            bool hasOverride = HudDisplayOverride.TryGetSnapshot(out HudDisplaySnapshot overrideSnap, out string overrideSource);
             sb.AppendLine($"HSRTimer v{PluginInfo.PLUGIN_VERSION} | lang={loc.CurrentCode} | preset={s.CurrentPreset}");
             sb.AppendLine($"game={(game != null ? game.state.ToString() : "null")} app={App.state} local={NetGame.isLocal} server={NetGame.isServer} client={NetGame.isClient}");
+            sb.AppendLine($"suppressed={(TimerCore.IsSuppressed ? "on" : "off")} hudOverride={(hasOverride ? overrideSource : "none")}");
+            if (hasOverride)
+            {
+                sb.AppendLine($"overrideGameTime={FormatNumber(overrideSnap.GameTimeSeconds)} overrideSegment={FormatNumber(overrideSnap.SegmentSeconds)} overrideLastSegment={FormatNullable(overrideSnap.LastSegmentSeconds)} overrideTotalAtLastSegment={FormatNullable(overrideSnap.TotalAtLastSegmentSeconds)} overrideState={overrideSnap.CurrentState}");
+            }
 
             if (state != null)
             {
-                sb.AppendLine($"segment={state.InSegment} timing={state.TimingActive} plccTiming={s.UsePlccTimingStandard} retrying={state.Retrying} realTimeActive={state.RealTimeActive}");
+                sb.AppendLine($"segment={state.InSegment} timing={state.TimingActive} retrying={state.Retrying} realTimeActive={state.RealTimeActive} frameTiming={(s.ForceFrameTiming ? "on" : "off")} frameTimingLocked={(SettingsLocks.IsLocked(nameof(SettingsModel.ForceFrameTiming)) ? "on" : "off")}");
                 sb.AppendLine($"gameTime={FormatNumber(state.GameTimeSeconds)} segmentTime={FormatNumber(GameClock.SegmentSeconds(state))} realTime={FormatNumber(state.RealTime)}");
                 sb.AppendLine($"lastSegment={FormatNullable(GameClock.LastSegmentSeconds(state))} totalAtLastSegment={FormatNullable(GameClock.TotalAtLastSegmentSeconds(state))} prevRt={FormatNullable(GameClock.RealTimeAtLastSegmentSeconds(state))} lastRun={FormatNullable(GameClock.LastRunSeconds(state))} wakeUp={FormatNullable(GameClock.WakeUpSeconds(state))}");
                 sb.AppendLine($"level={state.CurrentLevelNumber} type={state.CurrentLevelType} cp={(game != null ? game.currentCheckpointNumber : -1)} prevCp={state.PrevCheckpoint} maxCp={state.MaxCheckpointThisLevel} campaignRetryLevel={state.CampaignRetryLevel}");
@@ -193,6 +201,7 @@ namespace HSRTimer
                 sb.Append(" Any");
             else
                 foreach (var t in tags) sb.Append(' ').Append(t);
+            sb.Append($" | mode={(s.UseShortTagNames ? "short" : "full")} display={TagDisplay.FormatTags(tags, cfg, ", ", "Any")}");
             sb.AppendLine();
 
             var sub = SubsegmentManager.Instance;
@@ -250,6 +259,7 @@ namespace HSRTimer
                     if (state == null) { Print("HSRTimer state is not ready."); return; }
                     var sb = new StringBuilder();
                     sb.AppendLine("clock: game time is integer physics ticks; seconds are derived only for display (TB-1/TB-2).");
+                    sb.AppendLine($"frameTiming={(TimeFormatter.FrameTiming ? "on" : "off")} framesPerSecond={GameClock.FramesPerSecond}");
                     sb.AppendLine($"currentTick={GameClock.CurrentTick} tickSeconds={FormatNumber(GameClock.TickSeconds)}");
                     sb.AppendLine($"playableTicks={state.PlayableTicks} pauseAccum={FormatNumber(state.PauseAccum)} gameTimeSeconds={FormatNumber(state.GameTimeSeconds)}");
                     sb.AppendLine($"segmentStartTicks={state.SegmentStartTicks} segmentStartPause={FormatNumber(state.SegmentStartPause)} segmentTicks={SafeSub(state.PlayableTicks, state.SegmentStartTicks)} segmentSeconds={FormatNumber(GameClock.SegmentSeconds(state))}");
@@ -278,8 +288,29 @@ namespace HSRTimer
                     TimerCore.ClearBoundaryLog();
                     Print("boundary history cleared.");
                     break;
+                case "format":
+                {
+                    // Read-only formatter probe (R2.6): render a duration in both
+                    // representations regardless of the live setting, so the frame
+                    // layout (including the >= 1 hour branch and rounding carry)
+                    // can be checked from the log without playing an hour.
+                    if (args.Count < 2
+                        || !double.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds)
+                        || seconds < 0d)
+                    {
+                        Print("usage: hsr clock format <seconds>");
+                        break;
+                    }
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"format input={seconds.ToString("0.###", CultureInfo.InvariantCulture)} frameTiming={(TimeFormatter.FrameTiming ? "on" : "off")}");
+                    sb.AppendLine($"  normal={TimeFormatter.Format(seconds, frames: false)}");
+                    sb.AppendLine($"  frames={TimeFormatter.Format(seconds, frames: true)}");
+                    sb.AppendLine($"  wakeUpFrames={TimeFormatter.FormatWakeUp(seconds, frames: true)}");
+                    Print(sb.ToString());
+                    break;
+                }
                 default:
-                    Print("usage: hsr clock [status|history [n]|clear]");
+                    Print("usage: hsr clock [status|history [n]|clear|format <seconds>]");
                     break;
             }
         }
@@ -303,6 +334,40 @@ namespace HSRTimer
                 if (IsLayoutCollection(f))
                     continue; // managed by 'hsr layout row/text'
                 sb.Append("  ").AppendLine(FieldName(f.Name));
+            }
+            Print(sb.ToString());
+        }
+
+        /// <summary>
+        /// <c>hsr locks</c> — list every setting registered with
+        /// <see cref="SettingsLocks"/> (R1.12.3) and its live lock state, so a
+        /// "locked while a run is in progress" option can be verified without
+        /// the panel.
+        /// </summary>
+        private static void CmdLocks()
+        {
+            var cfg = ConfigService.Instance;
+            var sb = new StringBuilder();
+            var entries = SettingsLocks.All;
+            sb.AppendLine($"registered setting locks ({entries.Count}):");
+            if (entries.Count == 0)
+            {
+                sb.AppendLine("  (none)");
+            }
+            else
+            {
+                foreach (var entry in entries)
+                {
+                    bool locked = SettingsLocks.IsLocked(entry.FieldName);
+                    string reason = cfg != null && !string.IsNullOrEmpty(entry.HintKey)
+                        ? cfg.Localization.Get(entry.HintKey)
+                        : entry.HintKey;
+                    sb.Append("  ").Append(entry.FieldName)
+                      .Append(" key=").Append(FieldName(entry.FieldName))
+                      .Append(" locked=").Append(locked ? "on" : "off")
+                      .Append(" reason=\"").Append(reason).Append('"')
+                      .AppendLine();
+                }
             }
             Print(sb.ToString());
         }
@@ -358,14 +423,19 @@ namespace HSRTimer
                 return;
             }
 
-            // The timing standard picks which event ends a segment, so changing
-            // it mid-run would let one run straddle two standards; it is locked
-            // for the whole run (the settings panel disables the same toggle).
+            // Generic setting-lock guard (R1.12.3): a setting registered with
+            // SettingsLocks cannot be changed while its predicate holds (e.g.
+            // "Force frame timing" for the whole run in progress). The panel
+            // disables the same toggle through LockedToggle, so the two
+            // surfaces can never disagree.
             if (ReferenceEquals(owner, cfg.Settings)
-                && Normalize(field.Name) == "useplcctimingstandard"
-                && TimerCore.IsTimingStandardLocked)
+                && SettingsLocks.TryGet(field.Name, out var lockEntry)
+                && SettingsLocks.IsLocked(field.Name))
             {
-                Print("Cannot change use_plcc_timing_standard while a run is in progress. Reset the run or leave the level first.");
+                string reason = !string.IsNullOrEmpty(lockEntry.HintKey)
+                    ? cfg.Localization.Get(lockEntry.HintKey)
+                    : "locked";
+                Print($"Cannot change {FieldName(field.Name)} while locked: {reason}");
                 return;
             }
 
@@ -1131,7 +1201,7 @@ namespace HSRTimer
             {
                 case "list": CmdTagList(cfg); break;
                 case "enable":
-                    if (args.Count < 2) { Print("Usage: hsr tag enable <id>"); return; }
+                    if (args.Count < 2) { Print("Usage: hsr tag enable <id|short>"); return; }
                     string enableId = CanonicalTagId(args[1]);
                     if (enableId == null)
                     {
@@ -1148,7 +1218,7 @@ namespace HSRTimer
                     Print($"Tag {enableId} enabled.");
                     break;
                 case "disable":
-                    if (args.Count < 2) { Print("Usage: hsr tag disable <id>"); return; }
+                    if (args.Count < 2) { Print("Usage: hsr tag disable <id|short>"); return; }
                     string disableId = CanonicalTagId(args[1]) ?? args[1];
                     if (TagLabels.IsLabel(disableId))
                     {
@@ -1160,7 +1230,7 @@ namespace HSRTimer
                     Print($"Tag {disableId} disabled.");
                     break;
                 case "set":
-                    if (args.Count < 3) { Print("Usage: hsr tag set <id> <on|off>"); return; }
+                    if (args.Count < 3) { Print("Usage: hsr tag set <id|short> <on|off>"); return; }
                     string setId = CanonicalTagId(args[1]);
                     if (setId == null)
                     {
@@ -1183,7 +1253,7 @@ namespace HSRTimer
                     CmdTagLabel(args);
                     break;
                 default:
-                    Print("Usage: hsr tag [list|label <status|on|off|auto>|enable <id>|disable <id>|set <id> <on|off>]");
+                    Print("Usage: hsr tag [list|label <status|on|off|auto>|enable <id|short>|disable <id|short>|set <id|short> <on|off>]");
                     break;
             }
         }
@@ -1230,41 +1300,26 @@ namespace HSRTimer
         }
 
         /// <summary>
-        /// Resolve a tag id case-insensitively (the game console lowercases all
-        /// input before our handler runs) to the canonical registered rule id or
-        /// label-tag id (see <see cref="TagLabels"/>), or null when nothing
-        /// matches.
+        /// Resolve a tag id or short abbreviation case-insensitively (the game
+        /// console lowercases all input before our handler runs) to the
+        /// canonical registered rule id or label-tag id (see
+        /// <see cref="TagLabels"/>), or null when nothing matches.
         /// </summary>
-        private static string CanonicalTagId(string id)
-        {
-            if (string.IsNullOrEmpty(id))
-                return null;
-            var registry = TagRuleRegistry.Instance;
-            if (registry != null)
-            {
-                foreach (var rule in registry.All)
-                {
-                    if (rule != null && string.Equals(rule.Id, id, StringComparison.OrdinalIgnoreCase))
-                        return rule.Id;
-                }
-            }
-            foreach (var label in TagLabels.All)
-            {
-                if (string.Equals(label, id, StringComparison.OrdinalIgnoreCase))
-                    return label;
-            }
-            return null;
-        }
+        private static string CanonicalTagId(string id) => TagDisplay.ResolveId(id);
 
         private static void CmdTagList(ConfigService cfg)
         {
             var registry = TagRuleRegistry.Instance;
+            var tags = cfg.EnabledTags != null ? cfg.EnabledTags.Tags : null;
             var sb = new StringBuilder();
             sb.Append("enabled: ");
-            if (cfg.EnabledTags == null || cfg.EnabledTags.Tags.Count == 0)
+            if (tags == null || tags.Count == 0)
                 sb.Append("Any");
             else
-                sb.Append(string.Join(", ", cfg.EnabledTags.Tags));
+                sb.Append(string.Join(", ", tags));
+            sb.AppendLine();
+            sb.Append("mode: ").Append(cfg.Settings.UseShortTagNames ? "short" : "full")
+              .Append(" | display: ").Append(TagDisplay.FormatTags(tags, cfg, ", ", "Any"));
             sb.AppendLine();
             if (registry == null)
             {
@@ -1274,11 +1329,24 @@ namespace HSRTimer
             {
                 sb.Append("available:");
                 foreach (var rule in registry.All)
-                    sb.Append(' ').Append(rule.Id).Append(cfg.EnabledTags.HasTag(rule.Id) ? " [on]" : " [off]");
+                {
+                    if (rule == null) continue;
+                    string shortName = TagDisplay.ShortName(rule.Id);
+                    sb.Append(' ').Append(rule.Id);
+                    if (!string.IsNullOrEmpty(shortName) && !string.Equals(shortName, rule.Id, StringComparison.Ordinal))
+                        sb.Append('(').Append(shortName).Append(')');
+                    sb.Append(cfg.EnabledTags != null && cfg.EnabledTags.HasTag(rule.Id) ? " [on]" : " [off]");
+                }
                 sb.AppendLine();
                 sb.Append("labels (auto):");
                 foreach (var label in TagLabels.All)
-                    sb.Append(' ').Append(label).Append(cfg.EnabledTags.HasTag(label) ? " [on]" : " [off]");
+                {
+                    string shortName = TagDisplay.ShortName(label);
+                    sb.Append(' ').Append(label);
+                    if (!string.IsNullOrEmpty(shortName) && !string.Equals(shortName, label, StringComparison.Ordinal))
+                        sb.Append('(').Append(shortName).Append(')');
+                    sb.Append(cfg.EnabledTags != null && cfg.EnabledTags.HasTag(label) ? " [on]" : " [off]");
+                }
             }
             Print(sb.ToString());
         }
@@ -2031,6 +2099,167 @@ namespace HSRTimer
         /// check/download run asynchronously and log their result to the BepInEx
         /// log (headless read path); this command only kicks them off / prints state.
         /// </summary>
+        private static void CmdPb(List<string> args)
+        {
+            var store = PbStore.Instance;
+            if (store == null)
+            {
+                Print("PbStore is not ready.");
+                return;
+            }
+            string action = args.Count > 0 ? args[0].ToLowerInvariant() : "list";
+            switch (action)
+            {
+                case "list":
+                {
+                    string filter = args.Count > 1 ? args[1].ToLowerInvariant() : "all";
+                    if (filter != "all" && filter != "il" && filter != "ml")
+                    {
+                        Print("Usage: hsr pb list [il|ml]");
+                        return;
+                    }
+                    var sb = new StringBuilder();
+                    sb.AppendLine($"pb store: path={store.RecordsPath} mansionActive={store.IsMansionRunActive} lastMansionLevel={store.LastCompletedMansionLevel}");
+                    if (filter == "all" || filter == "il")
+                    {
+                        var il = store.GetAllIlRecords();
+                        sb.AppendLine($"IL records ({il.Count}):");
+                        for (int i = 0; i < il.Count; i++)
+                        {
+                            var r = il[i];
+                            sb.AppendLine($"  [{r.level_key}] ({r.category_key}) {r.total_ms} ms ({FormatNumber(r.total_ms / 1000.0)} s) {r.created_at}");
+                        }
+                    }
+                    if (filter == "all" || filter == "ml")
+                    {
+                        var ml = store.GetAllMlRecords();
+                        sb.AppendLine($"ML records ({ml.Count}):");
+                        for (int i = 0; i < ml.Count; i++)
+                        {
+                            var r = ml[i];
+                            string cat = !string.IsNullOrEmpty(r.standard_category) ? $" {r.standard_category}" : "";
+                            sb.AppendLine($"  [B0..B{r.end_level}{cat}] ({r.category_key}) {r.total_ms} ms ({FormatNumber(r.total_ms / 1000.0)} s) {r.created_at}");
+                        }
+                    }
+                    Print(sb.ToString());
+                    break;
+                }
+                case "get":
+                {
+                    if (args.Count < 3)
+                    {
+                        Print("Usage: hsr pb get il <levelKey> [category] | hsr pb get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                        return;
+                    }
+                    string kind = args[1].ToLowerInvariant();
+                    string category = args.Count >= 4
+                        ? args[3]
+                        : PbStore.ComputeCategoryKey(ConfigService.Instance != null ? ConfigService.Instance.EnabledTags : null);
+                    if (kind == "il")
+                    {
+                        string levelKey = args[2];
+                        long? ms = store.GetIlPbMs(levelKey, category);
+                        Print(ms.HasValue
+                            ? $"IL [{levelKey}] ({category}) = {ms.Value} ms ({FormatNumber(ms.Value / 1000.0)} s)"
+                            : $"IL [{levelKey}] ({category}) = none");
+                    }
+                    else if (kind == "ml")
+                    {
+                        if (!TryParsePbEndLevel(args[2], out int endLevel))
+                        {
+                            Print($"Invalid ML endpoint '{args[2]}'. Use 1..12 or Aztec%/Dark%/Steam%/Any%.");
+                            return;
+                        }
+                        long? ms = store.GetMlPrefixPbMs(endLevel, category);
+                        string std = PbStore.StandardCategoryForEndLevel(endLevel);
+                        string stdLabel = std != null ? $" {std}" : "";
+                        Print(ms.HasValue
+                            ? $"ML [B0..B{endLevel}{stdLabel}] ({category}) = {ms.Value} ms ({FormatNumber(ms.Value / 1000.0)} s)"
+                            : $"ML [B0..B{endLevel}{stdLabel}] ({category}) = none");
+                    }
+                    else
+                    {
+                        Print("Usage: hsr pb get il <levelKey> [category] | hsr pb get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                    }
+                    break;
+                }
+                case "clear":
+                {
+                    if (args.Count < 2)
+                    {
+                        Print("Usage: hsr pb clear all | hsr pb clear il <levelKey> [category] | hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                        return;
+                    }
+                    string kind = args[1].ToLowerInvariant();
+                    if (kind == "all")
+                    {
+                        store.ClearAll();
+                        Print("Cleared all IL and ML PB records.");
+                        return;
+                    }
+                    if (kind == "il")
+                    {
+                        if (args.Count < 3)
+                        {
+                            Print("Usage: hsr pb clear il <levelKey> [category]");
+                            return;
+                        }
+                        string levelKey = args[2];
+                        string category = args.Count >= 4 ? args[3] : null;
+                        bool removed = store.ClearIlPb(levelKey, category);
+                        string catLabel = category != null ? $"({category})" : "(all categories)";
+                        Print(removed
+                            ? $"Cleared IL PB for [{levelKey}] {catLabel}."
+                            : $"No IL PB found for [{levelKey}] {catLabel}.");
+                        return;
+                    }
+                    if (kind == "ml")
+                    {
+                        if (args.Count < 3)
+                        {
+                            Print("Usage: hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                            return;
+                        }
+                        if (!TryParsePbEndLevel(args[2], out int endLevel))
+                        {
+                            Print($"Invalid ML endpoint '{args[2]}'. Use 1..12 or Aztec%/Dark%/Steam%/Any%.");
+                            return;
+                        }
+                        string category = args.Count >= 4 ? args[3] : null;
+                        bool removed = store.ClearMlPb(endLevel, category);
+                        string catLabel = category != null ? $"({category})" : "(all categories)";
+                        Print(removed
+                            ? $"Cleared ML PB for [B0..B{endLevel}] {catLabel}."
+                            : $"No ML PB found for [B0..B{endLevel}] {catLabel}.");
+                        return;
+                    }
+                    Print("Usage: hsr pb clear all | hsr pb clear il <levelKey> [category] | hsr pb clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]");
+                    break;
+                }
+                default:
+                    Print("Usage: hsr pb [list [il|ml]|get <il|ml> <key> [category]|clear <all|il <levelKey> [category]|ml <endLevel> [category]>]");
+                    break;
+            }
+        }
+
+        private static bool TryParsePbEndLevel(string token, out int endLevel)
+        {
+            endLevel = -1;
+            int? fromStd = PbStore.EndLevelForStandardCategory(token);
+            if (fromStd.HasValue)
+            {
+                endLevel = fromStd.Value;
+                return true;
+            }
+            if (int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
+                && n >= 1 && n <= PbStore.MaxMansionEndLevel)
+            {
+                endLevel = n;
+                return true;
+            }
+            return false;
+        }
+
         private static void CmdUpdate(List<string> args)
         {
             var updater = UpdaterService.Instance;
@@ -2300,16 +2529,17 @@ namespace HSRTimer
         {
             var sb = new StringBuilder();
             sb.AppendLine("HSRTimer console commands. Use 'hsr help <topic>' for details.");
-            sb.AppendLine("  hsr status | keys | get <key> | set <key> <value> | reload | save");
-            sb.AppendLine("  hsr clock [status|history [n]|clear]");
+            sb.AppendLine("  hsr status | keys | locks | get <key> | set <key> <value> | reload | save");
+            sb.AppendLine("  hsr clock [status|history [n]|clear|format <seconds>]");
             sb.AppendLine("  hsr reset | retry | pass [real]");
             sb.AppendLine("  hsr hud [on|off|toggle|status] | panel [open|close|toggle|status]");
             sb.AppendLine("  hsr leaderboard [cycle|show|hide|mode <Subsegment|Markers>|status]");
             sb.AppendLine("  hsr layout [status|row ...|column ...|text ...]");
-            sb.AppendLine("  hsr tag [list|enable <id>|disable <id>|set <id> <on|off>]");
+            sb.AppendLine("  hsr tag [list|enable <id|short>|disable <id|short>|set <id|short> <on|off>]");
             sb.AppendLine("  hsr lang [list|set <code>|reload|current]");
             sb.AppendLine("  hsr preset [list|current|create <name>|apply [name]|save|delete <name>]");
             sb.AppendLine("  hsr sub [status|entries|clear|clientmode <status|on|off|auto>]");
+            sb.AppendLine("  hsr pb [list [il|ml]|get <il|ml> <key> [category]|clear <all|il <levelKey> [category]|ml <endLevel> [category]>]");
             sb.AppendLine("  hsr marker [status|list|feed|add ...|remove <id>|toggle <id>|clientmode <status|on|off|auto>|pb <ms>|pbclear|clear|save|reload]");
             sb.AppendLine("  hsr flags [list|raise <Reason>|clear [forgivable|soft|all]]");
             sb.AppendLine("  hsr lc [status|restart] | hsr config [path|files]");
@@ -2328,13 +2558,15 @@ namespace HSRTimer
                 case "status":
                     return "hsr status\r\nPrint the full live state of the timer engine, config, tags, HUD, subsegment, markers, leaderboard, LC and config paths.";
                 case "clock":
-                    return "hsr clock [status|history [n]|clear]\r\nInspect the pure-tick game clock and the precise segment boundaries (TB-1/TB-3). 'history' lists the last segment start/end ticks so repeated level loads/passes can be checked for zero jitter (TB-5).";
+                    return "hsr clock [status|history [n]|clear|format <seconds>]\r\nInspect the pure-tick game clock and the precise segment boundaries (TB-1/TB-3). 'history' lists the last segment start/end ticks so repeated level loads/passes can be checked for zero jitter (TB-5). 'format <seconds>' renders one duration in both the classic (MM:SS.mmm) and frame (MM:SSfFF) layouts, so the frame format - including the >= 1 hour branch and rounding carry - can be checked without playing for an hour (R2.6).";
                 case "keys":
                     return "hsr keys\r\nList all settable settings.ini / layout.ini keys accepted by 'hsr get/set'.";
+                case "locks":
+                    return "hsr locks\r\nList the settings registered as locked (SettingsLocks, R1.12.3) with their live lock state and hint. A registered setting is refused by 'hsr set' and disabled in the settings panel while its predicate holds (e.g. force_frame_timing for the whole run in progress).";
                 case "get":
                     return "hsr get <key>\r\nPrint one config value. 'hsr get all' prints every config value.";
                 case "set":
-                    return "hsr set <key> <value>\r\nSet a config value and save. Boolean keys accept true/false/1/0/on/off/yes/no.";
+                    return "hsr set <key> <value>\r\nSet a config value and save. Boolean keys accept true/false/1/0/on/off/yes/no. A setting registered as locked (see 'hsr locks') is refused while its lock predicate holds.";
                 case "reload":
                     return "hsr reload\r\nRe-read all config files and language files from disk.";
                 case "save":
@@ -2354,13 +2586,15 @@ namespace HSRTimer
                 case "layout":
                     return "hsr layout [status|row <list|add <column> <type> [position]|remove <column> <position>|clear <column>>|column <list|new|remove <column>>|text <list|add <x> <y> <text...>|remove <index>|clear>|get <key>|set <key> <value>]\r\nInspect/edit the HUD layout. Rows live in columns ([column.N] in layout.ini): columns are drawn left-to-right by number and an empty column is hidden. Each row's key is its 1-based position within the column (0 is never stored); the panel's Timer HUD editor edits the same positions. Every row type (including LastRun and WakeUpTime) is a regular column row; RealTime is shown only where you place it.";
                 case "tag":
-                    return "hsr tag [list|label <status|on|off|auto>|enable <id>|disable <id>|set <id> <on|off>]\r\nList available tag rules and toggle which tags are enabled (tags.ini). Auto label tags (e.g. Co-op, R3.10) are listed by 'hsr tag list' with their live state and cannot be toggled manually; 'hsr tag label' inspects the Co-op label and can force it on/off for testing ('auto' restores the multiplayer-driven state).";
+                    return "hsr tag [list|label <status|on|off|auto>|enable <id|short>|disable <id|short>|set <id|short> <on|off>]\r\nList available tag rules and toggle which tags are enabled (tags.ini). <id|short> accepts either the full tag ID or its short abbreviation (e.g. CP, VO) case-insensitively. Use 'hsr set use_short_tag_names <true|false>' to toggle full ID vs short abbreviation display on the HUD. Auto label tags (e.g. Co-op, R3.10) are listed by 'hsr tag list' with their live state and cannot be toggled manually; 'hsr tag label' inspects the Co-op label and can force it on/off for testing ('auto' restores the multiplayer-driven state).";
                 case "lang":
                     return "hsr lang [list|set <code>|reload|current]\r\nList/change/reload the active language.";
                 case "preset":
                     return "hsr preset [list|current|create <name>|apply [name]|save|delete <name>]\r\nManage layout/marker presets (R11).";
                 case "sub":
                     return "hsr sub [status|entries|clear|clientmode <status|on|off|auto>]\r\nInspect the subsegment module: options, leaderboard entries, or clear runtime state. 'status' reports the user setting (enable/userEnabled) separately from any auto-disable sources (autoDisabled/autoReasons, e.g. the co-op client gate). 'clientmode' inspects/overrides the co-op client gate (R8.9): as a multiplayer client the module is disabled entirely ('on' forces that state for testing, 'auto' restores it).";
+                case "pb":
+                    return "hsr pb [list [il|ml]|get il <levelKey> [category]|get ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]|clear all|clear il <levelKey> [category]|clear ml <endLevel|Aztec%|Dark%|Steam%|Any%> [category]]\r\nInspect or clear unified personal-best records stored in pb/records.json (R2.1). When [category] is omitted, 'get' uses the current active category key and 'clear' clears all categories for that key.";
                 case "marker":
                     return "hsr marker [status|list|feed|add <range|checkpoint|grab> ...|remove <id>|toggle <id>|clientmode <status|on|off|auto>|pb <total_ms>|pbclear|clear|save|reload]\r\nInspect/edit the current level's marker set. 'status' reports the user setting separately from any auto-disable sources (none today). In co-op any player can trigger markers (R10.10.1) but PB writes are host-only (R10.10.2); 'clientmode' inspects/forces that role for testing ('on' = co-op client, PB writes blocked, 'auto' restores it).";
                 case "flags":

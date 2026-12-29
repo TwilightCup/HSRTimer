@@ -30,7 +30,7 @@ HSRTimer saves.
   where `api.github.com` is blocked). A failed check shows a one-line error
   under the button; being up to date shows one confirmation line; a newer
   release shows its title, a short notes summary (release date + Highlights
-  only — the Details/Contributors sections are trimmed), an **Open Release
+  only — the Details/External Contributions sections are trimmed), an **Open Release
   Page** button that opens the release's GitHub page, and an **Update** button.
   Clicking **Update** downloads the release's `HSRTimer-v{version}.dll` asset
   (the URL is derived from the release tag), verifies it is a valid assembly,
@@ -45,13 +45,9 @@ HSRTimer saves.
 
 ## General
 
-- **Timing** — the first row is the timing standard toggle
-  (`use_plcc_timing_standard`, "Use plcc timing standard"): off by default,
-  keeping the previous timing (the segment ends at the game's pass detection);
-  on switches to the plcc Timer standard (the segment ends when the game leaves
-  the level). The toggle is disabled for the whole run in progress (R1.4.2a) and
-  its note reads "Locked while a run is in progress…" — complete the run, return
-  to the menu, or reset it to change the option. Then `auto_reset`,
+- **Timing** — `force_frame_timing` (at the top of the section; R1.12 — see
+  [HUD.md](HUD.md) for the frame display format and
+  [CONFIG.md](CONFIG.md) for the setting), `auto_reset`,
   `restart_clears_forgivable` (clears forgivable flags on a pause-menu
   restart; see [CONFIG.md](CONFIG.md)), and the retry target override
   (`retry_level_override_enabled` + `retry_level_override`). When the override
@@ -59,7 +55,13 @@ HSRTimer saves.
   name (case-insensitive) or Workshop numeric id. Invalid values show a red
   HUD hint when Retry is pressed; from the main menu, a valid value lets Retry
   directly enter the specified level. Pause time is always counted and
-  menu/lobby time is never counted; there are no toggles for them.
+  menu/lobby time is never counted; there are no toggles for them (except
+  `force_frame_timing`, which stops counting pause time entirely).
+  Settings registered as **locked** (see
+  `SettingsLocks` in [ARCHITECTURE.md](ARCHITECTURE.md)) are drawn disabled
+  while their lock predicate holds, with the registry's hint shown underneath;
+  `force_frame_timing` is locked for the whole run in progress, so finish the
+  run, return to the menu/lobby, or reset it to change it.
 - **Language** — pick the active language from the loaded set (single-select).
   "Reload language files" re-scans `lang/*.txt`. External tabs that implement
   `ILocalizableSettingsPanelTab` follow this selection automatically.
@@ -75,7 +77,8 @@ HSRTimer saves.
   selection is persisted in `settings.ini` (`[Presets] Current`). The built-in
   `default` preset is created automatically on first load/upgrade and cannot be
   deleted. See [CONFIG.md](CONFIG.md).
-- **Keybinds** — reset / retry / settings / leaderboard mode-cycle keys. The
+- **Keybinds** — reset / retry / settings / toggle timer HUD / leaderboard
+  mode-cycle keys. The
   leaderboard mode-cycle key cycles the shared leaderboard HUD through hidden →
   the available content modes → hidden; a mode whose module is disabled (user
   setting or an auto-disable mechanism, e.g. the co-op client gate) is skipped,
@@ -143,11 +146,20 @@ HSRTimer saves.
 
 ## Category
 
+- **Tag display** — `use_short_tag_names` (`settings.ini`, default `false`),
+  toggled via **Use short tag names (e.g. CP, VO)**. Controls whether the HUD
+  tags line, `{category}` template variable, and Markers level page
+  `[category]` header show canonical full tag IDs (default, e.g. `Checkpoint,
+  Voiceline`) or 2-letter short names (e.g. `CP, VO`) — neither uses localized
+  tag names. Storage keys (`tags.ini`, `pb/records.json`, `subsegment/pb/`,
+  `markers/`, `category_key`) always remain full canonical tag IDs.
 - **Rule tags** — a multi-select of every registered rule tag (the six built-in
   tags: `Checkpoint`, `NoCheckpoint`, `Jumpless`, `Voiceline`, `Glitchless`, `NoEC`, plus
   any custom tags registered by other plugins — see [EXTENDING.md](EXTENDING.md)).
-  Checking a tag enables it; unchecking disables it. There are no category
-  presets — this tag set *is* the active rule set. Changes are live and
+  Each checkbox displays the localized tag name alongside `[ID / Short]` (for
+  example, `检查点  [Checkpoint / CP]` in Chinese) so both forms are easy to
+  recognize. Checking a tag enables it; unchecking disables it. There are no
+  category presets — this tag set *is* the active rule set. Changes are live and
   persisted to `tags.ini` on close/exit.
 
 ## Subsegment
@@ -169,7 +181,9 @@ HSRTimer saves.
   levels: **Main Dreams** (built-in levels), **Extra Dreams**
   (editor-pick levels), and **Workshop**. Each level button opens that level's
   marker page.
-- **Level page** — a **Back** button, the list of the level's markers (each
+- **Level page** — a **Back** button, the `[category]` header (following
+  `use_short_tag_names`: canonical full tag IDs or 2-letter short names; `Any`
+  when untagged), the list of the level's markers (each
   row expands into its editor), and a **New marker** button at the bottom
   (visible only while edit mode is on).
 - **Marker editor** — a name text field and a type dropdown (Range trigger /

@@ -17,7 +17,7 @@ defaults.
 ```ini
 [settings]
 auto_reset = true
-use_plcc_timing_standard = false
+force_frame_timing = false
 restart_clears_forgivable = false
 retry_min_dwell = 0.5
 retry_level_override_enabled = false
@@ -25,17 +25,19 @@ retry_level_override =
 show_hud = true
 only_record_first_wake_up_time = false
 center_loading_saving = false
+use_short_tag_names = false
 language = en
 category = any
 reset_key = Backspace
 retry_key = R
 menu_key = Home
+hud_toggle_key = PageUp
 ```
 
 | Key | Values | Default | Notes |
 |-----|--------|---------|-------|
 | `auto_reset` | true/false | true | R1.7.2 — reset the live timers and last-segment snapshots when leaving to the menu/lobby; keeps the last completed run total |
-| `use_plcc_timing_standard` | true/false | false | R1.4.2 — which authoritative event ends a segment. Default off keeps the legacy boundary (the segment ends at the `Game.Fall` pass detection); on switches to the plcc Timer standard (the segment ends when the game leaves `PlayingLevel`). Toggled at the top of **General → Timing** in the settings panel. R1.4.2a: locked for the whole run in progress (`RunState.RealTimeActive`, including level loads and pauses) — the panel toggle is disabled and `hsr set use_plcc_timing_standard` is refused until the run ends (complete it, return to the menu/lobby, or reset) |
+| `force_frame_timing` | true/false | false | R1.12 — display every **game-time** value as an integer physics-frame count (`MM:SSfFF`, `H:MM:SSfFF`, `SSfFF` for wake-up, `±MM:SSfFF` for diffs; see [HUD.md](HUD.md)) and disable the wall-clock pause supplement, so game time only follows physics frames and freezes while paused. **Real Time and Prev RT are unaffected**: they keep their wall-clock accumulation and their millisecond `MM:SS.mmm` display. Persisted subsegment/marker times stay in milliseconds (R1.12.4). Locked for the whole run in progress: the panel toggle is disabled with a hint and `hsr set force_frame_timing` is refused until the run ends (complete it, return to the menu/lobby, or reset). Toggled at the top of **General → Timing**. |
 | `restart_clears_forgivable` | true/false | false | R5.4.3 — clear forgivable validity flags when the level is restarted from the in-level **pause menu** (the run's timers keep running). The one-key retry clears them unconditionally (fixed behavior), and a full-run reset clears all flags. |
 | `retry_min_dwell` | seconds (≥0) | 0.5 | R6 — minimum time held in the empty scene on retry, measured from the key press. If the level reloads faster, the empty scene is held until this elapses; `0` disables the hold. |
 | `retry_level_override_enabled` | true/false | false | R6.5 — use a fixed retry target instead of the current/campaign-start level. Disabled keeps the normal one-key retry behavior. |
@@ -43,15 +45,19 @@ menu_key = Home
 | `show_hud` | true/false | true | R2.5.1 |
 | `only_record_first_wake_up_time` | true/false | false | R2.5.5 — restore the original Wake Up Time behavior: measure only the first wake-up after a level starts and ignore later respawns/checkpoint loads/level restarts. Always shown in the settings panel (**Interface → Timer HUD**) |
 | `center_loading_saving` | true/false | false | Move the game's own top-right "Loading"/"Saving" progress indicator to the top-center of the screen (top of the Interface page) |
+| `use_short_tag_names` | true/false | false | Display 2-letter tag abbreviations (`true`, e.g. `CP, VO`) instead of full canonical tag IDs (`false`, e.g. `Checkpoint, Voiceline`) on HSRTimer's HUD tags line, the `{category}` template variable, and the `MarkersPanel` category header. Localized tag names are no longer shown on the HUD tags line / `{category}`. Storage keys (`tags.ini`, `pb/records.json`, `subsegment/pb/`, `markers/`) always keep full canonical tag IDs. |
 | `language` | BCP-47 code | en | matches a `lang/<code>.txt` |
 | `category` | category id | any | R3.1 |
 | `reset_key` | KeyCode | Backspace | reset-run keybind |
 | `retry_key` | KeyCode | R | retry-level keybind |
 | `menu_key` | KeyCode | Home | open/close the settings panel |
+| `hud_toggle_key` | KeyCode | PageUp | R2.5.1 — toggle timer HUD visibility (`show_hud`) |
 
 > **Pause/menu behavior is fixed**: time while paused is always counted, and
 > menu/lobby time is never counted. There are no `count_in_pause` or
-> `count_in_menu` settings.
+> `count_in_menu` settings. The one exception is `force_frame_timing` (R1.12):
+> with it on, pause time is not counted at all (the game clock freezes while
+> paused, because it only follows physics frames).
 
 > **Cheat/speed/drift detection (R5.1) is always on with hardcoded thresholds
 > and is intentionally not configurable** — there is no `drift_tolerance` or any
@@ -83,6 +89,11 @@ enabled = Checkpoint, Jumpless
 - The auto `Co-op` label (R3.10) is managed at runtime by the engine and is
   **never written** to `tags.ini`, so it cannot be enabled here. It turns on
   automatically during a multiplayer session (see [CATEGORIES.md](CATEGORIES.md)).
+- Built-in 2-letter abbreviations (`TagShortNames`, used when
+  `use_short_tag_names = true`): `Checkpoint` (`CP`), `NoCheckpoint` (`NC`),
+  `Jumpless` (`JL`), `Voiceline` (`VO`), `Glitchless` (`GL`), `NoEC` (`NE`),
+  `Co-op` (`CO`). The untagged fallback remains `Any`. `tags.ini` always stores
+  full canonical tag IDs, never abbreviations.
 
 See [CATEGORIES.md](CATEGORIES.md).
 

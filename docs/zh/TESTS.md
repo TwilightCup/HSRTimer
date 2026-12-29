@@ -28,10 +28,11 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 | `hsr` | 打印完整命令摘要 |
 | `hsr help [topic]` | 打印某个主题的帮助 |
 | `hsr status` | 输出计时器 / 配置 / HUD / 分段 / 标记 / LC 的实时状态 |
-| `hsr clock [status\|history [n]\|clear]` | 查看纯 tick 游戏时钟与分段边界(R1.11) |
+| `hsr clock [status\|history [n]\|clear\|format <seconds>]` | 查看纯 tick 游戏时钟、分段边界,以及某个时长的经典 / 帧格式(R1.11、R2.6) |
 | `hsr keys` | 列出所有可设置的 settings/layout 键 |
+| `hsr locks` | 列出已登记的设置锁定项及其实时状态(R1.12.3) |
 | `hsr get <key>` / `hsr get all` | 读取单个配置值,或全部配置值 |
-| `hsr set <key> <value>` | 设置并保存一个配置值 |
+| `hsr set <key> <value>` | 设置并保存一个配置值(已锁定的设置会被拒绝) |
 | `hsr reload` | 从磁盘重新读取所有配置文件与语言文件 |
 | `hsr save` | 保存当前内存中的配置 |
 | `hsr reset` | 整局重置(等同于重置键) |
@@ -41,7 +42,7 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 | `hsr panel [open\|close\|toggle\|status]` | 控制设置面板 |
 | `hsr leaderboard [cycle\|show\|hide\|mode <Subsegment\|Markers>\|status]` | 控制排行榜 HUD |
 | `hsr layout [status\|row ...\|column ...\|text ...\|get <key>\|set <key> <value>]` | 查看 / 编辑 HUD 布局(列内为 1 基行位置) |
-| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id>\|disable <id>\|set <id> <on\|off>]` | 开关启用的标签规则;查看/强制自动 Co-op 标签 |
+| `hsr tag [list\|label <status\|on\|off\|auto>\|enable <id\|short>\|disable <id\|short>\|set <id\|short> <on\|off>]` | 开关启用的标签规则(支持完整 ID 或短缩写);查看/强制自动 Co-op 标签 |
 | `hsr lang [list\|set <code>\|reload\|current]` | 管理本地化 |
 | `hsr preset [list\|current\|create <name>\|apply [name]\|save\|delete <name>]` | 管理预设(R11) |
 | `hsr sub [status\|entries\|clear\|clientmode <status\|on\|off\|auto>]` | 查看 / 清空分段模块;查看 / 强制合作客机门控 |
@@ -56,11 +57,11 @@ HSRTimer 在插件加载时向游戏的 `Shell` 控制台注册了一套 `hsr ..
 
 命令使用 `SettingsModel` 与 `LayoutModel` 公共字段的 snake_case 形式。常见示例:
 
-- `auto_reset`、`use_plcc_timing_standard`、`restart_clears_forgivable`、`retry_min_dwell`
+- `auto_reset`、`force_frame_timing`、`restart_clears_forgivable`、`retry_min_dwell`
 - `retry_level_override_enabled`、`retry_level_override`
-- `show_hud`
+- `show_hud`、`use_short_tag_names`
 - `only_record_first_wake_up_time`、`center_loading_saving`、`language`
-- `reset_key`、`retry_key`、`menu_key`
+- `reset_key`、`retry_key`、`menu_key`、`hud_toggle_key`
 - `subsegment_enable`、`subsegment_pb_path`、`subsegment_load_path`、
   `subsegment_toggle_key`、`subsegment_multi_project`、`subsegment_debug_logging`
 - `markers_enable`、`markers_edit_mode`、`markers_path`、`markers_debug_logging`、
@@ -110,19 +111,34 @@ hsr pass real              # 传送到判定箱,让游戏自身完成过关
 默认模式一致。若命令报告 `LevelPassed` 未锁定,说明玩家未能进入判定箱
 (检查触发器的 collider / tag / 关卡布局)。
 
-**边界确定性(R1.11)。** `hsr clock` 打印原始整数 tick 时钟(`playableTicks`、`segmentStartTicks`、`pendingEndTicks` 等)。`hsr clock history` 列出每次分段起止 tick。两个边界都由权威 hook 锁存,不依赖轮询节奏或 Unity 脚本执行顺序:`load` 是 `Game.AfterLoad` 起点 tick。**终点** tick 的取点取决于 `use_plcc_timing_standard` 开关(默认关闭):
-- **关闭(默认,既有机制)** —— `pass` 行(`Game.Fall` 通关检测)携带锁存的终点 tick,含通过帧本身。
-- **开启(plcc 计时标准)** —— `leave` 行(`Game.BeginLoadLevel` / `Game.AfterUnload`)携带终点 tick —— 即游戏离开 `PlayingLevel` 的时刻,与 plcc Timer 相同口径。
+**边界确定性(R1.11)。** `hsr clock` 打印原始整数 tick 时钟(`playableTicks`、`segmentStartTicks`、`pendingEndTicks` 等)。`hsr clock history` 列出每次分段起止 tick。两个边界都由权威 hook 锁存,不依赖轮询节奏或 Unity 脚本执行顺序:`load` 是 `Game.AfterLoad` 起点 tick,`pass`(`Game.Fall` 通关检测)携带锁存的终点 tick(含通过帧本身)—— 这是唯一权威的分段结束标准(R1.4.2)。
 
 测量前用 `hsr clock clear` 清空历史。每条 `end` 记录在使用锁存 tick 时带 `src=hook`,`step=` 是轮询消费该边界的全局物理帧;因此分段时间不依赖轮询时机。
 
-`pass` 行在**两种模式下都会记录**:它是 `Game.Fall` 通关检测的 tick(`processed=` 表示本插件的 `FixedUpdate` 是否已处理该物理帧)。plcc 模式下它在"完成标志已锁存"的提前返回之前输出,因此不决定终点 tick —— 但正因为它是 `Game.Fall` 帧的纯观测,plcc 标准下 `hsr clock history` 会依次出现 `pass`(通关检测)→ `leave`(游戏离开 `PlayingLevel`)→ `end`,而 `leave tick − pass tick` 正是 plcc 口径多出的那一个渲染帧延迟。`zone` 行标记 `Game.EnterPassZone`(它通常在 `Game.Fall` 之前就锁存 `LevelPassed`,所以 plcc 模式下真正输出的是这行观测性的 `pass`,而不是锁存完成标志的那行)。既有模式下 `pass` **就是**终点 tick;plcc 标准下终点是 `leave`。
+`pass` 行是 `Game.Fall` 通关检测的 tick,携带锁存的终点 tick,`pass` **就是**终点 tick。`zone` 行标记 `Game.EnterPassZone`(它通常在 `Game.Fall` 之前就锁存 `LevelPassed`)。
 
 起点侧同理:`load` 是 `Game.AfterLoad` hook 帧(权威分段起点),紧随其后的 `start` 行是轮询消费该闩锁的结果。`start` 的 tick 等于 `load` 的 tick 而 `step=` 更大,即证明起点边界不再取决于轮询何时发现它。
 
-**计时标准开关。** 该设置位于设置面板 **常规 → 计时** 部分最上方("使用 plcc 计时标准"),也存在于 `settings.ini` 的 `use_plcc_timing_standard`。用控制台切换并确认 `hsr status` 报告当前模式:`hsr set use_plcc_timing_standard true` / `false`,然后 `hsr status` → `plccTiming=True|False`。改动即时生效(引擎每 tick 重新读取),无需重置或重试。关闭时重复通关在 `pass` tick 结束;开启时在 `leave` tick 结束 —— 两种模式下 `hsr clock history` 对相同的重复操作都必须记录到一致的 `dur=`(R1.11.8)。开启期间,计时器 HUD 在时间行正下方显示一行 `plcc计时模式`(英文:`plcc timing mode`);关闭后该行消失(R2.6.1)。
+**强制帧计时(R1.12/R2.6)。** `force_frame_timing` 把显示的**游戏时间**行改为每秒 60 帧的帧计数,并禁用暂停墙钟补时。现实时间 / 上关RT 刻意排除在外。
 
-**整局运行中锁定(R1.4.2a)。** 一局运行进行中会钉住当前口径,整局内都不能切换 —— 包括两关之间的加载与暂停:`hsr status` 显示 `realTimeActive=True` 时,设置面板的该开关变灰、提示文字变为"整局运行中不可切换";`hsr set use_plcc_timing_standard` 会打印 `Cannot change use_plcc_timing_standard while a run is in progress. Reset the run or leave the level first.` 且不改变取值(用 `hsr get use_plcc_timing_standard` 复核)。锁定窗口从本局第一个可游玩分段开始,跨越全部关卡加载与暂停,直到本局完成、玩家返回菜单/大厅(`realTimeActive=False`)或执行 `hsr reset` 才解除。该锁定只是防护 —— 引擎仍每 tick 读取该设置。
+```text
+hsr set force_frame_timing true     # 仅允许在菜单中 / 本局结束后设置
+hsr get force_frame_timing          # true
+hsr status                          # frameTiming=on frameTimingLocked=off
+hsr locks                           # ForceFrameTiming locked=on/off + 提示
+hsr clock                           # frameTiming=on framesPerSecond=60;playableTicks
+hsr clock format 59.999             # 进位:  normal=00:59.999   frames=01:00f00
+hsr clock format 3661.5             # 小时:  normal=1:01:01.500 frames=1:01:01f30
+hsr clock format 75.5               # 起身:  wakeUpFrames=75f30(不显示分钟/小时)
+hsr set force_frame_timing false    # 整局运行中被拒绝
+```
+
+- 计时器 HUD 的游戏时间行显示 `MM:SSfFF`(≥ 1 小时为 `H:MM:SSfFF`);帧计时下帧数等于本局的 `playableTicks`。
+- `RealTime`、`PrevRt` 与 `{realtime}` 保持墙钟数值与 `MM:SS.mmm` 显示(R2.6.4)。
+- 起身时间显示 `SSfFF`,不显示分钟 / 小时。
+- 暂停时游戏时间行冻结(不增 tick),现实时间继续前进;恢复后从冻结的 tick 继续。
+- 整局运行期间,`hsr set force_frame_timing` 与面板开关都显示同一提示并拒绝修改,直到本局结束、返回菜单 / 大厅或重置本局。
+- subsegment / marker 的 PB 文件仍为毫秒(`t_ms` / `total_ms` 不变);记录的毫秒在 60 Hz 下等于帧计数(`round(frames × 1000 / 60)`),排行榜把这些值渲染为 `±MM:SSfFF`。
 
 ### 2. 有效性标记(R5)
 
@@ -146,16 +162,24 @@ hsr flags clear all
 ```text
 hsr tag list
 hsr tag enable Checkpoint
-hsr tag enable Jumpless
+hsr tag enable vo                  # 支持短缩写(不区分大小写)
+hsr tag set cp on
 hsr tag set NoEC on
 hsr tag disable Jumpless
 hsr tag set NoCheckpoint off
-hsr status          # 会列出已启用的标签
+hsr get use_short_tag_names
+hsr set use_short_tag_names true   # HUD 标签行与 {category} 显示如 CP, VO
+hsr set use_short_tag_names false  # 恢复完整 ID,如 Checkpoint, Voiceline
+hsr status                         # tags: ... | mode=<short|full> display=<formatted>
 ```
 
-标签改动会立即持久化到 `tags.ini`。
+标签改动会立即持久化到 `tags.ini`(始终保存完整规范标签 ID)。`hsr tag list` 会输出
+`mode: <short|full> | display: <formatted>`,并在每个标签旁显示其短缩写(例如
+`Checkpoint(CP) [on]`、`Co-op(CO) [off]`)。`hsr tag enable`、`disable` 与 `set`
+接受完整标签 ID 或短缩写(不区分大小写;ID 匹配优先于短名称匹配)。`hsr status` 会在
+`tags:` 行末尾追加 `| mode=<short|full> display=<formatted>`。
 
-**自动标签 `Co-op`(R3.10)。** `hsr tag list` 会在独立的 `labels (auto):` 行中列出标签型标签及其实时状态 —— 仅在多人会话期间(`hsr status` 中的 `server=` / `client=`)显示 `Co-op [on]`,单人模式下为 `[off]`。该标签无法像规则标签一样手动开关:
+**自动标签 `Co-op`(R3.10)。** `hsr tag list` 会在独立的 `labels (auto):` 行中列出标签型标签及其实时状态 —— 仅在多人会话期间(`hsr status` 中的 `server=` / `client=`)显示 `Co-op(CO) [on]`,单人模式下为 `[off]`。该标签无法像规则标签一样手动开关:
 
 ```text
 hsr tag set Co-op on      # 会被拒绝:"is an auto label ... cannot be toggled manually"
@@ -165,12 +189,12 @@ hsr tag set Co-op on      # 会被拒绝:"is an auto label ... cannot be toggled
 
 ```text
 hsr tag label status      # effective / net / override
-hsr tag label on          # 强制开启(HUD"规则标签"行与 {category} 显示 "Co-op")
+hsr tag label on          # 强制开启(HUD 标签行与 {category} 显示 "Co-op" 或 "CO")
 hsr tag label off
 hsr tag label auto        # 恢复自动(仅在多人会话期间开启)
 ```
 
-验证真实周期:主持或加入合作游戏 → `hsr tag list` 显示 `Co-op [on]`,且 HUD 的"规则标签"行 / `{category}` 模板变量包含 "多人"(中文界面;英文界面为 "Co-op");离开会话 → 变回 `[off]`。该标签从不持久化:`hsr get all`(tags 段)与 `tags.ini` 中永远不会有 `Co-op`。
+验证真实周期:主持或加入合作游戏 → `hsr tag list` 显示 `Co-op(CO) [on]`,且 HUD 的标签行 / `{category}` 模板变量包含 `"Co-op"`(`use_short_tag_names = false`)或 `"CO"`(`use_short_tag_names = true`);离开会话 → 变回 `[off]`。该标签从不持久化:`hsr get all`(tags 段)与 `tags.ini` 中永远不会有 `Co-op`。
 
 ### 4. HUD / 布局(R2)
 
@@ -378,16 +402,21 @@ hsr update base clear                         # 恢复真实仓库基地址
 - [ ] 关卡内 `hsr status` 显示合理的实时值。
 - [ ] `hsr reset` 将计时器归零并清除标记。
 - [ ] `hsr clock` 显示整数 tick,且 `hsr clock history` 对重复的相同操作记录到一致的 `dur=`(R1.11)。
-- [ ] 计时标准开关:关闭 `use_plcc_timing_standard`(默认)时,`hsr clock history` 由 `pass` 行携带终点 tick;`hsr set use_plcc_timing_standard true` 后(`hsr status` 显示 `plccTiming=True`)会同时出现 `pass` 行(`Game.Fall` 帧,仅观测)与携带终点 tick 的 `leave` 行,且 `leave tick − pass tick` ≈ 1 个物理帧(渲染帧延迟),两种模式下相同操作的 `dur=` 均一致。开启期间计时器 HUD 在时间行下方显示 `plcc计时模式` 一行;关闭后该行消失(R2.6.1)。
-- [ ] 计时标准开关整局锁定(R1.4.2a):本局运行中(`realTimeActive=True`,含两关之间与暂停)`hsr set use_plcc_timing_standard true|false` 会被拒绝并打印锁定说明,`hsr get` 取值不变;本局结束后(`realTimeActive=False`,例如回到主菜单)或执行 `hsr reset` 后同一条 `hsr set` 成功。设置面板中该开关在本局期间变灰、提示文字为"整局运行中不可切换",离开本局后恢复可交互。
+- [ ] `hsr clock history` 显示 `pass` 行(`Game.Fall` 通关检测)携带终点 tick,`zone` 标记 `Game.EnterPassZone`,`end` 关闭分段;重复的相同操作记录到一致的 `dur=`(R1.11.8)。
 - [ ] `hsr retry` 重载当前关卡(或配置的重定向目标)。
+- [ ] `hsr clock format 59.999` 输出 `frames=01:00f00`(进位),`hsr clock format 3661.5` 输出 `frames=1:01:01f30` 且 `normal=1:01:01.500`(小时分支在经典布局下仍保留毫秒)(R2.6/R2.6.5)。
+- [ ] 在菜单中 `hsr set force_frame_timing true` 后,游戏时间 HUD 行变为 `MM:SSfFF`、起身时间变为 `SSfFF`,而现实时间行仍为 `MM:SS.mmm`,`hsr status` 报告 `frameTiming=on`,`hsr locks` 报告锁定状态(R1.12)。
+- [ ] 整局运行期间 `hsr set force_frame_timing` 被拒绝,面板开关禁用并显示提示;本局结束(或重置)后可修改(R1.12.3)。
+- [ ] 开启帧计时后暂停,游戏时间行冻结而现实时间继续前进(R1.12.2)。
+- [ ] 帧计时下 `hsr pass` 记录的 subsegment/marker 毫秒值与 60 Hz 下的帧计数一致,排行榜以帧格式显示差值(R1.12.4/R2.6.3)。
 - [ ] `hsr pass` 完成当前关卡;`hsr status` 显示记录的分段、定格的 `prevRt`(该关结束时的现实时间)与(最后一关时)`lastRun`,且 subsegment/marker 的 PB 文件未变化。
 - [ ] `hsr pass real` 把玩家传送到判定箱,由游戏自身的触发器链路完成过关(且 `LevelPassed` 已锁定);PB 同样不写入。
 - [ ] `hsr hud off/on` 隐藏 / 显示计时 HUD。
 - [ ] `hsr panel open/close` 打开 / 关闭设置面板。
 - [ ] 关于标签页(导航第一项)显示名称 / 版本 / 许可证与仓库按钮;`hsr about` 与之匹配。
 - [ ] `hsr update check` 报告已最新 / 显示更新版本 / 离线时显示一行错误,`hsr update apply` 安装 DLL(R13)。
-- [ ] `hsr tag enable/disable` 改变启用的标签并持久化。
+- [ ] `hsr tag enable/disable/set` 支持完整 ID 与短缩写(如 `vo`、`cp`)并持久化规范 ID。
+- [ ] `hsr set use_short_tag_names true|false` 在短缩写与完整规范 ID 之间切换 `hsr tag list` / `hsr status`(`mode=` / `display=`)以及 HUD 标签行 / `{category}`。
 - [ ] `hsr set language zh-Hans` 切换界面语言。
 - [ ] `hsr layout row list/add/remove/clear` 改变 HUD 行(按 1 基位置),含添加 `PrevRt`、`LastRun` 与 `WakeUpTime`。
 - [ ] `hsr layout column new/remove` 追加 / 删除列,`hsr set show_real_time` / `show_wake_up_time` 不再被接受(这些行现在是列位置)。

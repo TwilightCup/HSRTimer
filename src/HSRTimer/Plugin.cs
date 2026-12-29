@@ -64,10 +64,22 @@ namespace HSRTimer
             // an existing layout.ini). Idempotent; writes only on change.
             ConfigRepair.Run(config);
 
+            // 1.55 Unified PB store (R2.1): always-on IL and Mansion-prefix ML
+            //      personal-best tracking, loaded before any segment starts.
+            PbStore.Init(new PbStore());
+            PbStore.Instance.Load();
+
             // 1.6 Presets (R11): create the default preset on first load / upgrade
             //     and repair the selected preset to a valid one. Runs after config
             //     load/repair so the default snapshot reflects the effective config.
             PresetStore.EnsureInitialized(config);
+
+            // 1.7 Setting locks (R1.12.3): the reusable "do not change mid-run"
+            //     registry. Register HSRTimer's own locked options here; the
+            //     settings panel and the dev console both honour the registry
+            //     generically (panel toggle disabled + hint, `hsr set` refused).
+            SettingsLocks.Register(nameof(SettingsModel.ForceFrameTiming),
+                () => TimerCore.IsRunInProgress, "SETTINGS_FORCE_FRAME_TIMING_LOCKED");
 
             // 2. Register built-in tag rules (R3.7 extension point).
             var registry = new TagRuleRegistry();

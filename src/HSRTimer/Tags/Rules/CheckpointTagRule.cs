@@ -11,9 +11,10 @@ namespace HSRTimer
     ///     exit must equal the level's required final value.
     /// Also exposes the current checkpoint number for the HUD (R3.3.3).
     /// </summary>
-    public sealed class CheckpointTagRule : ITagRule
+    public sealed class CheckpointTagRule : IShortNamedTagRule
     {
         public string Id => TagIds.Checkpoint;
+        public string ShortName => TagShortNames.Checkpoint;
         public string DisplayNameKey => "TAG_CHECKPOINT";
 
         private WorkshopItemSource _source;
