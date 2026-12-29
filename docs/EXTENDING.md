@@ -116,6 +116,49 @@ also enable it directly in `tags.ini`:
 enabled = NoFall
 ```
 
+### Short names (`IShortNamedTagRule`) and `TagDisplay`
+
+Custom tag rules can optionally provide a concise abbreviation (such as a
+2-letter code) for compact display surfaces by implementing
+`IShortNamedTagRule` (`Tags/ITagRule.cs`), a backward-compatible extension of
+`ITagRule`:
+
+```csharp
+public interface IShortNamedTagRule : ITagRule
+{
+    string ShortName { get; }  // e.g. "NF"; null/empty falls back to Id
+}
+```
+
+If `ShortName` returns `null` or an empty string, HSRTimer falls back to `Id`.
+Display mode is controlled by `SettingsModel.UseShortTagNames` (default
+`false`, persisted as `use_short_tag_names` in `settings.ini`), which switches
+the HUD tags line, `{category}`, and `MarkersPanel` category header between
+full canonical IDs and short abbreviations. Storage keys (`tags.ini`,
+`pb/records.json`, `subsegment/pb/`, `markers/`) always keep full canonical
+tag IDs.
+
+- **Built-in constants (`TagShortNames` in `Tags/TagRuleRegistry.cs`)**:
+  - `Checkpoint` = `"CP"`
+  - `NoCheckpoint` = `"NC"`
+  - `Jumpless` = `"JL"`
+  - `Voiceline` = `"VO"`
+  - `Glitchless` = `"GL"`
+  - `NoEC` = `"NE"`
+  - `Coop` (`"Co-op"`) = `"CO"`
+  - Untagged fallback remains `"Any"`.
+- **Label short names (`TagLabels.ShortName(string tagId)` in `Tags/TagLabels.cs`)**:
+  - Returns `"CO"` for `"Co-op"` (case-insensitive), or `null` otherwise.
+- **Formatting and resolution (`TagDisplay` static helper in `Tags/TagDisplay.cs`)**:
+  - `UseShortNames(ConfigService cfg = null)` — returns whether short names are enabled in settings (defaults to `false`).
+  - `ShortName(string tagId)` — returns the registered or built-in short name, falling back to the trimmed input.
+  - `CanonicalId(string tagId)` — returns the canonical tag ID, preserving unknown trimmed inputs.
+  - `ResolveId(string idOrShort)` — resolves a full ID or short name case-insensitively (ID matches take priority over short-name matches); returns `null` if unmatched.
+  - `FormatTag(string tagId, bool useShort)` / `FormatTag(string tagId, ConfigService cfg = null)` — formats a single tag as short name or canonical ID.
+  - `FormatTags(IList<string> tagIds, bool useShort, string separator = ", ", string emptyFallback = "")` / `FormatTags(IList<string> tagIds, ConfigService cfg = null, string separator = ", ", string emptyFallback = "")` — formats a list of tag IDs with separator and empty fallback.
+  - `FormatCategoryKey(string categoryKey, bool useShort)` / `FormatCategoryKey(string categoryKey, ConfigService cfg = null)` — formats a `+`-delimited category key, returning `"Any"` for null, empty, or `"Any"`.
+  - `FormatCategoryKeyShort(string categoryKey)` — always formats a category key using short names.
+
 ### Custom invalid reasons
 
 The built-in `InvalidReason` enum covers the standard reasons. For a fully
@@ -494,7 +537,9 @@ HudDisplayOverride.Unregister("MyReplayPlugin");
 - `CurrentState` (`GameState`, defaults to `GameState.PlayingLevel`).
 - `EnabledTags` (`string[]`): `null` falls back to live
   `ConfigService.EnabledTags`; an empty array hides the tags line and renders
-  no-tags in `{category}`; a non-empty array renders localized tag names.
+  no-tags in `{category}`; a non-empty array renders canonical tag IDs or
+  short abbreviations (controlled by `SettingsModel.UseShortTagNames`) instead
+  of localized tag names.
 - `InvalidReasons` (`string[]`): `null` or empty renders no invalid banner;
   non-empty renders the red `INVALID_RUN` banner using case-insensitive
   `InvalidReason` localization with raw-string fallback. Live

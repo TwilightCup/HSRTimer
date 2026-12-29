@@ -125,7 +125,7 @@ color_b = CCCCCCCF
 | `{time}` | 当前时间(`HH:MM:SS`) |
 | `{version}` | 插件版本 |
 | `{collection}` | 当前 Level Collections 地图包名(或兜底) |
-| `{category}` | 当前类别显示名 |
+| `{category}` | 当前启用标签的规范 ID(如 `Checkpoint, Voiceline`)、开启 `use_short_tag_names` 时的两位简写(如 `CP, VO`),无标签时为 `Any`(不再显示本地化名) |
 | `{gametime}` | 当前游戏时间 |
 | `{realtime}` | 当前现实时间 |
 
@@ -151,6 +151,10 @@ font_size = 18  # 字号
 ## 游戏加载/保存提示
 
 游戏自带的“Loading / Saving”进度提示默认显示在右上角。若希望它移到画面顶部居中,可在 `settings.ini` 中启用 `center_loading_saving`,或在设置面板的“界面”页勾选“将‘加载/保存’提示移到顶部居中”。
+
+## 标签行
+
+计时器 HUD 的标签行不再显示本地化标签名,而是始终显示规范全名 ID(默认,如 `Checkpoint, Voiceline`),或在 **类别 → 标签显示** 中开启 `use_short_tag_names`(`settings.ini`)后显示两位简写(如 `CP, VO`);无标签时为 `Any`。自定义文本模板变量 `{category}` 与标记关卡页的 `[category]` 标题遵循同一开关。简写映射与存储键规则见 [CATEGORIES.md](CATEGORIES.md)。
 
 ## 无效提示
 

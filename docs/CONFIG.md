@@ -25,6 +25,7 @@ retry_level_override =
 show_hud = true
 only_record_first_wake_up_time = false
 center_loading_saving = false
+use_short_tag_names = false
 language = en
 category = any
 reset_key = Backspace
@@ -44,6 +45,7 @@ hud_toggle_key = PageUp
 | `show_hud` | true/false | true | R2.5.1 |
 | `only_record_first_wake_up_time` | true/false | false | R2.5.5 — restore the original Wake Up Time behavior: measure only the first wake-up after a level starts and ignore later respawns/checkpoint loads/level restarts. Always shown in the settings panel (**Interface → Timer HUD**) |
 | `center_loading_saving` | true/false | false | Move the game's own top-right "Loading"/"Saving" progress indicator to the top-center of the screen (top of the Interface page) |
+| `use_short_tag_names` | true/false | false | Display 2-letter tag abbreviations (`true`, e.g. `CP, VO`) instead of full canonical tag IDs (`false`, e.g. `Checkpoint, Voiceline`) on HSRTimer's HUD tags line, the `{category}` template variable, and the `MarkersPanel` category header. Localized tag names are no longer shown on the HUD tags line / `{category}`. Storage keys (`tags.ini`, `pb/records.json`, `subsegment/pb/`, `markers/`) always keep full canonical tag IDs. |
 | `language` | BCP-47 code | en | matches a `lang/<code>.txt` |
 | `category` | category id | any | R3.1 |
 | `reset_key` | KeyCode | Backspace | reset-run keybind |
@@ -87,6 +89,11 @@ enabled = Checkpoint, Jumpless
 - The auto `Co-op` label (R3.10) is managed at runtime by the engine and is
   **never written** to `tags.ini`, so it cannot be enabled here. It turns on
   automatically during a multiplayer session (see [CATEGORIES.md](CATEGORIES.md)).
+- Built-in 2-letter abbreviations (`TagShortNames`, used when
+  `use_short_tag_names = true`): `Checkpoint` (`CP`), `NoCheckpoint` (`NC`),
+  `Jumpless` (`JL`), `Voiceline` (`VO`), `Glitchless` (`GL`), `NoEC` (`NE`),
+  `Co-op` (`CO`). The untagged fallback remains `Any`. `tags.ini` always stores
+  full canonical tag IDs, never abbreviations.
 
 See [CATEGORIES.md](CATEGORIES.md).
 

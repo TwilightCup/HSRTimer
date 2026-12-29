@@ -201,7 +201,7 @@ color_b = CCCCCCCF
 | `{time}` | Current time (`HH:MM:SS`) |
 | `{version}` | Plugin version |
 | `{collection}` | Active Level Collections collection name (or fallback) |
-| `{category}` | Active category display name |
+| `{category}` | Active tag IDs (e.g. `Checkpoint, Voiceline`), 2-letter short names (e.g. `CP, VO`) when `use_short_tag_names` is on, or `Any` (never localized) |
 | `{gametime}` | Current game time |
 | `{realtime}` | Current Real Time clock value |
 
@@ -239,6 +239,17 @@ The game shows its own "Loading"/"Saving" progress indicator in the top-right
 corner. If you prefer it at the top-center, enable `center_loading_saving` in
 `settings.ini` or toggle **Center Loading/Saving prompts** on the settings
 panel's Interface tab.
+
+## Tags line
+
+The timer HUD tags line no longer displays localized tag names. It always shows
+either canonical full tag IDs (default, e.g. `Checkpoint, Voiceline`) or
+2-letter short names (e.g. `CP, VO`) when `use_short_tag_names` is enabled
+under **Category → Tag display** (`settings.ini`), with `Any` when untagged.
+The `{category}` custom-text template variable and the Markers level page
+`[category]` header follow the same toggle. See
+[CATEGORIES.md](CATEGORIES.md) for the short-name mapping and storage-key
+rules.
 
 ## Invalid banner
 

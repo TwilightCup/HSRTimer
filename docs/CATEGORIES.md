@@ -25,9 +25,45 @@ generic validity checks (R5.1: cheats, speed change, drift) — the HUD shows a
 red banner when a run is flagged. During a multiplayer session the auto
 `Co-op` label (below) is additionally active even when no rule tags are on.
 
+## Display & abbreviations
+
+Every built-in tag has a canonical full ID and a 2-letter display short name
+(`TagShortNames`):
+
+- `Checkpoint` → `CP`
+- `NoCheckpoint` → `NC`
+- `Jumpless` → `JL`
+- `Voiceline` → `VO`
+- `Glitchless` → `GL`
+- `NoEC` → `NE`
+- `Co-op` → `CO`
+- Untagged fallback → `Any`
+
+Display mode is controlled by `use_short_tag_names` in `settings.ini` (default
+`false`), toggled under **Category → Tag display** (**Use short tag names
+(e.g. CP, VO)**):
+
+- **HUD tags line, `{category}` template variable, and Markers level page
+  `[category]` header** no longer display localized tag names. They always
+  render canonical full tag IDs (default, e.g. `Checkpoint, Voiceline`) or
+  2-letter short names (when `use_short_tag_names = true`, e.g. `CP, VO`).
+- **Category tab checkboxes** still display the localized tag name alongside
+  `[ID / Short]` (for example, `检查点  [Checkpoint / CP]` in Chinese) so both
+  forms are easy to recognize.
+- **Storage keys are unchanged**: `tags.ini`, `pb/records.json`,
+  `subsegment/pb/`, `markers/`, `PbStore.ComputeCategoryKey`, and
+  `category_key` always use full canonical tag IDs. Abbreviations are
+  display-only.
+- **Dev console**: `hsr get/set use_short_tag_names` reads/writes the toggle;
+  `hsr tag list` prints short names and the current display mode; `hsr tag
+  enable|disable|set` accepts either full IDs or short abbreviations
+  case-insensitively; `hsr status` shows the active tag mode and formatted
+  display.
+
 ## Enabling tags
 
-In the settings panel's **Category** page, check the tags you want. Changes
+In the settings panel's **Category** page, check the tags you want. Each
+checkbox shows the localized tag name together with `[ID / Short]`. Changes
 take effect immediately and are persisted to `tags.ini` (see [CONFIG.md](CONFIG.md))
 on panel close / game exit. You can also edit `tags.ini` directly:
 
@@ -49,12 +85,16 @@ enabled = Checkpoint, Jumpless
   game) and removed again as soon as you are back in single-player.
 
 While it is on, the label appears wherever the enabled tag set is shown — the
-HUD "Tags" line and the `{category}` template variable — and it is part of the
-category key used for subsegment/marker PB storage, so co-op runs are kept
-separate from single-player ones. It is never persisted to `tags.ini`.
+HUD "Tags" line, the `{category}` template variable, and the Markers level page
+`[category]` header — rendered as `Co-op` (default) or `CO` (when
+`use_short_tag_names = true`). It is part of the category key used for
+subsegment/marker PB storage (always as the canonical `Co-op`), so co-op runs
+are kept separate from single-player ones. It is never persisted to `tags.ini`.
 
 ## Adding custom tags
 
 Third-party plugins can register their own tag rules via the `ITagRule` API;
-they appear in the same Category page alongside the built-ins. See
+they appear in the same Category page alongside the built-ins. Custom rules can
+optionally implement `IShortNamedTagRule` (`ShortName`) to supply a short
+display name; otherwise they fall back to their raw `Id`. See
 [EXTENDING.md](EXTENDING.md).

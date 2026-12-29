@@ -201,6 +201,7 @@ namespace HSRTimer
                 sb.Append(" Any");
             else
                 foreach (var t in tags) sb.Append(' ').Append(t);
+            sb.Append($" | mode={(s.UseShortTagNames ? "short" : "full")} display={TagDisplay.FormatTags(tags, cfg, ", ", "Any")}");
             sb.AppendLine();
 
             var sub = SubsegmentManager.Instance;
@@ -1200,7 +1201,7 @@ namespace HSRTimer
             {
                 case "list": CmdTagList(cfg); break;
                 case "enable":
-                    if (args.Count < 2) { Print("Usage: hsr tag enable <id>"); return; }
+                    if (args.Count < 2) { Print("Usage: hsr tag enable <id|short>"); return; }
                     string enableId = CanonicalTagId(args[1]);
                     if (enableId == null)
                     {
@@ -1217,7 +1218,7 @@ namespace HSRTimer
                     Print($"Tag {enableId} enabled.");
                     break;
                 case "disable":
-                    if (args.Count < 2) { Print("Usage: hsr tag disable <id>"); return; }
+                    if (args.Count < 2) { Print("Usage: hsr tag disable <id|short>"); return; }
                     string disableId = CanonicalTagId(args[1]) ?? args[1];
                     if (TagLabels.IsLabel(disableId))
                     {
@@ -1229,7 +1230,7 @@ namespace HSRTimer
                     Print($"Tag {disableId} disabled.");
                     break;
                 case "set":
-                    if (args.Count < 3) { Print("Usage: hsr tag set <id> <on|off>"); return; }
+                    if (args.Count < 3) { Print("Usage: hsr tag set <id|short> <on|off>"); return; }
                     string setId = CanonicalTagId(args[1]);
                     if (setId == null)
                     {
@@ -1252,7 +1253,7 @@ namespace HSRTimer
                     CmdTagLabel(args);
                     break;
                 default:
-                    Print("Usage: hsr tag [list|label <status|on|off|auto>|enable <id>|disable <id>|set <id> <on|off>]");
+                    Print("Usage: hsr tag [list|label <status|on|off|auto>|enable <id|short>|disable <id|short>|set <id|short> <on|off>]");
                     break;
             }
         }
@@ -1299,41 +1300,26 @@ namespace HSRTimer
         }
 
         /// <summary>
-        /// Resolve a tag id case-insensitively (the game console lowercases all
-        /// input before our handler runs) to the canonical registered rule id or
-        /// label-tag id (see <see cref="TagLabels"/>), or null when nothing
-        /// matches.
+        /// Resolve a tag id or short abbreviation case-insensitively (the game
+        /// console lowercases all input before our handler runs) to the
+        /// canonical registered rule id or label-tag id (see
+        /// <see cref="TagLabels"/>), or null when nothing matches.
         /// </summary>
-        private static string CanonicalTagId(string id)
-        {
-            if (string.IsNullOrEmpty(id))
-                return null;
-            var registry = TagRuleRegistry.Instance;
-            if (registry != null)
-            {
-                foreach (var rule in registry.All)
-                {
-                    if (rule != null && string.Equals(rule.Id, id, StringComparison.OrdinalIgnoreCase))
-                        return rule.Id;
-                }
-            }
-            foreach (var label in TagLabels.All)
-            {
-                if (string.Equals(label, id, StringComparison.OrdinalIgnoreCase))
-                    return label;
-            }
-            return null;
-        }
+        private static string CanonicalTagId(string id) => TagDisplay.ResolveId(id);
 
         private static void CmdTagList(ConfigService cfg)
         {
             var registry = TagRuleRegistry.Instance;
+            var tags = cfg.EnabledTags != null ? cfg.EnabledTags.Tags : null;
             var sb = new StringBuilder();
             sb.Append("enabled: ");
-            if (cfg.EnabledTags == null || cfg.EnabledTags.Tags.Count == 0)
+            if (tags == null || tags.Count == 0)
                 sb.Append("Any");
             else
-                sb.Append(string.Join(", ", cfg.EnabledTags.Tags));
+                sb.Append(string.Join(", ", tags));
+            sb.AppendLine();
+            sb.Append("mode: ").Append(cfg.Settings.UseShortTagNames ? "short" : "full")
+              .Append(" | display: ").Append(TagDisplay.FormatTags(tags, cfg, ", ", "Any"));
             sb.AppendLine();
             if (registry == null)
             {
@@ -1343,11 +1329,24 @@ namespace HSRTimer
             {
                 sb.Append("available:");
                 foreach (var rule in registry.All)
-                    sb.Append(' ').Append(rule.Id).Append(cfg.EnabledTags.HasTag(rule.Id) ? " [on]" : " [off]");
+                {
+                    if (rule == null) continue;
+                    string shortName = TagDisplay.ShortName(rule.Id);
+                    sb.Append(' ').Append(rule.Id);
+                    if (!string.IsNullOrEmpty(shortName) && !string.Equals(shortName, rule.Id, StringComparison.Ordinal))
+                        sb.Append('(').Append(shortName).Append(')');
+                    sb.Append(cfg.EnabledTags != null && cfg.EnabledTags.HasTag(rule.Id) ? " [on]" : " [off]");
+                }
                 sb.AppendLine();
                 sb.Append("labels (auto):");
                 foreach (var label in TagLabels.All)
-                    sb.Append(' ').Append(label).Append(cfg.EnabledTags.HasTag(label) ? " [on]" : " [off]");
+                {
+                    string shortName = TagDisplay.ShortName(label);
+                    sb.Append(' ').Append(label);
+                    if (!string.IsNullOrEmpty(shortName) && !string.Equals(shortName, label, StringComparison.Ordinal))
+                        sb.Append('(').Append(shortName).Append(')');
+                    sb.Append(cfg.EnabledTags != null && cfg.EnabledTags.HasTag(label) ? " [on]" : " [off]");
+                }
             }
             Print(sb.ToString());
         }
@@ -2536,7 +2535,7 @@ namespace HSRTimer
             sb.AppendLine("  hsr hud [on|off|toggle|status] | panel [open|close|toggle|status]");
             sb.AppendLine("  hsr leaderboard [cycle|show|hide|mode <Subsegment|Markers>|status]");
             sb.AppendLine("  hsr layout [status|row ...|column ...|text ...]");
-            sb.AppendLine("  hsr tag [list|enable <id>|disable <id>|set <id> <on|off>]");
+            sb.AppendLine("  hsr tag [list|enable <id|short>|disable <id|short>|set <id|short> <on|off>]");
             sb.AppendLine("  hsr lang [list|set <code>|reload|current]");
             sb.AppendLine("  hsr preset [list|current|create <name>|apply [name]|save|delete <name>]");
             sb.AppendLine("  hsr sub [status|entries|clear|clientmode <status|on|off|auto>]");
@@ -2587,7 +2586,7 @@ namespace HSRTimer
                 case "layout":
                     return "hsr layout [status|row <list|add <column> <type> [position]|remove <column> <position>|clear <column>>|column <list|new|remove <column>>|text <list|add <x> <y> <text...>|remove <index>|clear>|get <key>|set <key> <value>]\r\nInspect/edit the HUD layout. Rows live in columns ([column.N] in layout.ini): columns are drawn left-to-right by number and an empty column is hidden. Each row's key is its 1-based position within the column (0 is never stored); the panel's Timer HUD editor edits the same positions. Every row type (including LastRun and WakeUpTime) is a regular column row; RealTime is shown only where you place it.";
                 case "tag":
-                    return "hsr tag [list|label <status|on|off|auto>|enable <id>|disable <id>|set <id> <on|off>]\r\nList available tag rules and toggle which tags are enabled (tags.ini). Auto label tags (e.g. Co-op, R3.10) are listed by 'hsr tag list' with their live state and cannot be toggled manually; 'hsr tag label' inspects the Co-op label and can force it on/off for testing ('auto' restores the multiplayer-driven state).";
+                    return "hsr tag [list|label <status|on|off|auto>|enable <id|short>|disable <id|short>|set <id|short> <on|off>]\r\nList available tag rules and toggle which tags are enabled (tags.ini). <id|short> accepts either the full tag ID or its short abbreviation (e.g. CP, VO) case-insensitively. Use 'hsr set use_short_tag_names <true|false>' to toggle full ID vs short abbreviation display on the HUD. Auto label tags (e.g. Co-op, R3.10) are listed by 'hsr tag list' with their live state and cannot be toggled manually; 'hsr tag label' inspects the Co-op label and can force it on/off for testing ('auto' restores the multiplayer-driven state).";
                 case "lang":
                     return "hsr lang [list|set <code>|reload|current]\r\nList/change/reload the active language.";
                 case "preset":

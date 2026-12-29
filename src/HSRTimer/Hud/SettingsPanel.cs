@@ -787,6 +787,8 @@ namespace HSRTimer
         // ── Page: Category (tag multi-select — no presets) ──
         private void DrawCategory(ConfigService cfg, LocalizationService loc)
         {
+            Section(loc.Get("PANEL_TAG_DISPLAY"));
+            cfg.Settings.UseShortTagNames = Toggle(loc.Get("SETTINGS_USE_SHORT_TAG_NAMES"), cfg.Settings.UseShortTagNames);
             Section(loc.Get("PANEL_TAGS"));
             DrawTagMultiSelect(cfg, loc);
         }
@@ -1089,7 +1091,11 @@ namespace HSRTimer
                 bool on = tags.HasTag(rule.Id);
                 string display = string.IsNullOrEmpty(rule.DisplayNameKey)
                     ? rule.Id : loc.Get(rule.DisplayNameKey);
-                bool next = GUILayout.Toggle(on, display + "  [" + rule.Id + "]", _toggle);
+                string shortName = TagDisplay.ShortName(rule.Id);
+                string suffix = !string.IsNullOrEmpty(shortName) && !string.Equals(shortName, rule.Id, System.StringComparison.Ordinal)
+                    ? "  [" + rule.Id + " / " + shortName + "]"
+                    : "  [" + rule.Id + "]";
+                bool next = GUILayout.Toggle(on, display + suffix, _toggle);
                 if (next != on)
                 {
                     if (next) tags.Enable(rule.Id);

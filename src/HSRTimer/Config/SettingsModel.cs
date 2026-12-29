@@ -64,6 +64,12 @@ namespace HSRTimer
         // tags.ini (see EnabledTagsModel). Only the language choice lives here.
         public string CurrentLang = "en";
 
+        // When false, the HUD tags line, {category}, and marker category headers
+        // display canonical tag IDs. When true, they display 2-letter tag
+        // abbreviations (such as CP, NC, JL, VO, GL, NE, CO). Persisted
+        // category keys and tags.ini always keep full canonical IDs.
+        public bool UseShortTagNames = false;
+
         // ── Keybinds (R1.7.1 reset, R6.1 retry, settings panel, R2.5.1 HUD toggle) ──
         public KeyCode ResetKey = KeyCode.Backspace;
         public KeyCode RetryKey = KeyCode.R;
@@ -163,6 +169,7 @@ namespace HSRTimer
                     case "only_record_first_wake_up_time": OnlyRecordFirstWakeUpTime = ParseBool(value, OnlyRecordFirstWakeUpTime); break;
                     case "center_loading_saving": CenterLoadingSaving = ParseBool(value, CenterLoadingSaving); break;
                     case "language": CurrentLang = value; break;
+                    case "use_short_tag_names": UseShortTagNames = ParseBool(value, UseShortTagNames); break;
                     case "reset_key": ResetKey = ParseKeyCode(value, ResetKey); break;
                     case "retry_key": RetryKey = ParseKeyCode(value, RetryKey); break;
                     case "menu_key": MenuKey = ParseKeyCode(value, MenuKey); break;
@@ -277,6 +284,7 @@ namespace HSRTimer
                 ["only_record_first_wake_up_time"] = OnlyRecordFirstWakeUpTime ? "true" : "false",
                 ["center_loading_saving"] = CenterLoadingSaving ? "true" : "false",
                 ["language"] = CurrentLang,
+                ["use_short_tag_names"] = UseShortTagNames ? "true" : "false",
                 ["reset_key"] = ResetKey.ToString(),
                 ["retry_key"] = RetryKey.ToString(),
                 ["menu_key"] = MenuKey.ToString(),

@@ -24,7 +24,8 @@ namespace HSRTimer
         /// Enabled tag IDs to display. <c>null</c> falls back to the live
         /// <see cref="ConfigService.EnabledTags"/>; an empty array hides the
         /// tags line and renders no-tags in <c>{category}</c>; a non-empty
-        /// array renders the localized tag names.
+        /// array renders the canonical tag IDs or short abbreviations
+        /// (controlled by <see cref="SettingsModel.UseShortTagNames"/>).
         /// </summary>
         public string[] EnabledTags;
 
