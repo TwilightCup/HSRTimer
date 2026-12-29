@@ -17,6 +17,7 @@ This file contains user-facing release notes for HSRTimer. Only changes that plu
 - **External Contributions:**
   - #1: feat(pb): add unified PB store and replay lifecycle APIs (@HeyBlack233)
   - #2: feat(hud): add external HUD display override API for replay sync (@HeyBlack233)
+  - #3: feat(tags): add 2-letter tag abbreviations and display toggle (@HeyBlack233)
 
 ## 1.10.0
 
