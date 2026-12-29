@@ -2,10 +2,14 @@
 
 This file contains user-facing release notes for HSRTimer. Only changes that plugin users can observe belong here.
 
-## 0.0.0
+## 1.11.0
 
-- **Release Date:** Unreleased
-- **Highlights:** _To be filled during version branch preparation._
+- **Release Date:** _29 Dec 2026_
+- **Highlights:**
+  - Added a **"Force frame timing"** option in **General → Timing** that displays all game-time values as 60 FPS physics-frame counts (`MM:SSfFF`) and freezes the game clock while paused (leaving Real Time unchanged).
+  - Removed the **"Use plcc timing standard"** option: segments now always end at the game's `Game.Fall` pass detection as the sole timing standard.
+  - Added a rebindable **Toggle Timer HUD Key** (default `PageUp`, under **General → Keybinds**) to show or hide the timer HUD on the fly.
+  - Added replay-plugin support, including an always-on unified personal-best store (`pb/records.json`), an external HUD display override API for synchronized replay rendering, and optional 2-letter tag abbreviations (`CP`, `VO`, etc., under **Category → Tag display**).
 - **Details:**
   - Added a **Toggle Timer HUD Key** keybind (default `PageUp`, `hud_toggle_key` in `settings.ini`, rebindable under **General → Keybinds**) that toggles the **Show timer HUD** (`show_hud`) setting and persists the change.
   - Added a **"Force frame timing"** option at the top of **General → Timing** (`force_frame_timing` in `settings.ini`, default off). With it on, every **game-time** value shown by the plugin becomes an integer physics-frame count at 60 frames per second: `MM:SSfFF` (for example `00:11f25`), `H:MM:SSfFF` for runs of an hour or more, `SSfFF` for **Wake Up Time** (which still shows no minutes/hours), and `±MM:SSfFF` for leaderboard differences. The wall-clock pause supplement is disabled in this mode, so the game clock only follows physics frames and **freezes while paused**. **Real Time and Prev RT are unchanged**: they keep counting wall-clock time (including through pauses) and keep their millisecond `MM:SS.mmm` display. Subsegment and marker times are still stored and compared in milliseconds (the frame count is converted at 60 frames = 1 second), so existing PB files and comparisons are unaffected. The option is locked for the whole run in progress — the panel toggle is disabled with a hint and `hsr set force_frame_timing` is refused until the run ends (complete it, return to the menu/lobby, or reset).
@@ -14,7 +18,6 @@ This file contains user-facing release notes for HSRTimer. Only changes that plu
   - Added an always-on unified personal-best (PB) store (`pb/records.json`) that tracks single-level (IL) PBs and consecutive Mansion-starting multi-level (ML) prefix PBs regardless of whether the Subsegment module is enabled (seeded from existing `subsegment/pb` metadata on first load), along with `hsr pb` console commands (`list`, `get`, `clear`) to inspect and manage records.
   - Added a `HudDisplayOverride` API (`HudDisplaySnapshot`) so replay plugins can synchronously drive HSRTimer's HUD rows, tags line, invalid banner, and custom-text template variables without altering live run state, while suppressing live `LeaderboardHud` and `MarkerOverlay` overlays during external suppression.
   - Added 2-letter tag abbreviations (`TagShortNames`: `Checkpoint`→`CP`, `NoCheckpoint`→`NC`, `Jumpless`→`JL`, `Voiceline`→`VO`, `Glitchless`→`GL`, `NoEC`→`NE`, `Co-op`→`CO`; untagged remains `Any`; custom `ITagRule` plugins can optionally implement `IShortNamedTagRule`) and a **Use short tag names (e.g. CP, VO)** toggle under **Category → Tag display** (`use_short_tag_names` in `settings.ini`, default off). The timer HUD tags line, `{category}` template variable, and the Markers level page `[category]` header now always show canonical full tag IDs (default, e.g. `Checkpoint, Voiceline`) or 2-letter abbreviations (when enabled, e.g. `CP, VO`) instead of localized tag names, while **Category** tab checkboxes continue showing the localized name alongside `[ID / Short]` (e.g. `检查点  [Checkpoint / CP]`). All storage keys (`tags.ini`, `pb/records.json`, `subsegment/pb/`, `markers/`, `category_key`) remain full canonical tag IDs. Updated the dev console with `hsr get/set use_short_tag_names`, short-name/mode output in `hsr tag list` and `hsr status`, and case-insensitive short-name acceptance in `hsr tag enable|disable|set`.
-- **External Contributions:**
   - #1: feat(pb): add unified PB store and replay lifecycle APIs (@HeyBlack233)
   - #2: feat(hud): add external HUD display override API for replay sync (@HeyBlack233)
   - #3: feat(tags): add 2-letter tag abbreviations and display toggle (@HeyBlack233)
